@@ -32,8 +32,8 @@ button kbd, p kbd { font: inherit; color: var(--suave); border: 1px solid var(--
 #rend { position: absolute; left: 8px; bottom: 8px; font-size: 10px; color: var(--suave); pointer-events: none; }
 #inicio, #fin { position: absolute; inset: 0; background: rgba(22, 23, 15, .86); display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
 #inicio[hidden], #fin[hidden] { display: none; }
-#inicio > div, #fin > div { max-width: 560px; } #inicio h1, #fin h1 { font-size: 28px; margin-bottom: 8px; } #inicio p, #fin p { margin: 0 0 14px; }
-#dif { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+#inicio > div, #fin > div { max-width: 640px; margin: auto; } #inicio h1, #fin h1 { font-size: 28px; margin-bottom: 8px; } #inicio p, #fin p { margin: 0 0 14px; }
+#mapas, #dif { flex-wrap: wrap; display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 #paises { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
 #paises button { text-align: left; padding: 7px 9px; } #paises button b { display: block; font-size: 13px; } #paises button span { color: var(--suave); font-size: 11px; display: block; }
 @media (max-width: 760px) { #marco { grid-template-columns: 1fr; grid-template-rows: 58% 42%; } #panel { border-left: 0; border-top: 1px solid var(--linea); } #paises { grid-template-columns: repeat(2, 1fr); } }

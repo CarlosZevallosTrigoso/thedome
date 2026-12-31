@@ -5,7 +5,8 @@ const CFG = {
   // Niveles de misil de cada bando: lo que cambia entre uno y otro. La mejora vale para todos sus lanzadores.
   niveles: [null,
     { nombre: 'zonal', alcance: 1200, vel: 95, costo: 30 },
-    { nombre: 'continental', alcance: 3200, vel: 140, costo: 45, mejora: 500 }],
+    { nombre: 'continental', alcance: 3200, vel: 140, costo: 45, mejora: 500 },
+    { nombre: 'intercontinental', alcance: 9000, vel: 260, costo: 70, mejora: 1100 }],      // solo en mapas grandes
   // Tipos de ojiva: se eligen al disparar. Todos gastan un misil del lanzador; `extra` se paga en ese momento.
   // vel multiplica la del nivel; pk se suma a la probabilidad de intercepción; n son los blancos que ve la defensa.
   tipos: {
@@ -40,6 +41,20 @@ const CFG = {
     SUR: { costoInter: 0.75, texto: 'interceptores 25 % más baratos' },
     URY: { traslado: 0.4, texto: 'traslados 60 % más baratos y rápidos' },
     VEN: { velMisil: 1.15, texto: 'misiles 15 % más rápidos' },
+    CAN: { reparar: 1.4, texto: 'ciudades se reparan 40 % más rápido' },
+    USA: { costoRama: 0.85, texto: 'mejoras 15 % más baratas' },
+    MEX: { costoTropa: 0.8, texto: 'ejércitos 20 % más baratos' },
+    GTM: { costoObra: 0.9, texto: 'obras 10 % más baratas' },
+    BLZ: { traslado: 0.7, texto: 'traslados 30 % más baratos y rápidos' },
+    HND: { costoMisil: 0.92, texto: 'misiles 8 % más baratos' },
+    SLV: { costoTropa: 0.88, texto: 'ejércitos 12 % más baratos' },
+    NIC: { marcha: 1.25, texto: 'ejércitos 25 % más rápidos' },
+    CRI: { ingreso: 1.08, texto: 'ingreso total +8 %' },
+    PAN: { traslado: 0.5, texto: 'traslados 50 % más baratos y rápidos' },
+    CUB: { alcanceBat: 1.15, texto: 'baterías con 15 % más de alcance' },
+    HTI: { reparar: 1.25, texto: 'ciudades se reparan 25 % más rápido' },
+    DOM: { ingreso: 1.06, texto: 'ingreso total +6 %' },
+    JAM: { velMisil: 1.08, texto: 'misiles 8 % más rápidos' },
   },
   interceptor: { alcance: 320, vel: 320, pk: 0.6, costo: 12 },
   lanzador: { costo: 140, vida: 70, radio: 12, cap: 6, recarga: 3, obra: 10 },
@@ -123,7 +138,7 @@ function crear(datos, op) {
   const E = {
     t: 0, rng, cfg: CFG, semilla: op.semilla, jugador: op.jugador || null,
     terr: [], bandos: {}, inst: [], misiles: [], inter: [], viajes: [], eventos: [],
-    fin: null, sig: 1, reloj: 0,
+    fin: null, sig: 1, reloj: 0, nivelMax: datos.niveles || 2,
     dif: CFG.dificultad[op.dificultad] || CFG.dificultad.normal,
     resiste: CFG.region.resistencia[op.dificultad] || CFG.region.resistencia.normal,
   };
@@ -209,7 +224,7 @@ function costo(E, b, que) {
   if (que === 'interceptor') return v(CFG.interceptor.costo, 'costoInter');
   if (que === 'tropa') return v(CFG.tropa.costo, 'costoTropa');
   if (que === 'traslado') return v(CFG.traslado.costo, 'traslado');
-  if (que === 'nivel') { const s = CFG.niveles[B.nivel + 1]; return s ? v(s.mejora, 'costoRama') : Infinity; }
+  if (que === 'nivel') { const s = siguiente(E, b); return s ? v(s.mejora, 'costoRama') : Infinity; }
   if (que in CFG.ramas) { const c = CFG.costoRama[B.ramas[que]]; return c ? v(c, 'costoRama') : Infinity; }
   if (que in CFG.tipos) return v(CFG.tipos[que].extra, 'costoMisil');
   return Infinity;
@@ -234,6 +249,7 @@ function ingresoDe(E, b) {
 }
 
 const nivelDe = (E, b) => CFG.niveles[E.bandos[b].nivel];
+const siguiente = (E, b) => (E.bandos[b].nivel < E.nivelMax ? CFG.niveles[E.bandos[b].nivel + 1] : null);
 const alcanceBat = (E, b) => CFG.interceptor.alcance * bono(E, b, 'alcanceBat');
 const alcanceDe = (E, b) => nivelDe(E, b).alcance;
 function enAlcance(E, lan, obj) { return distKm(lan.lon, lan.lat, obj.lon, obj.lat) <= alcanceDe(E, dueno(lan)); }
@@ -400,7 +416,7 @@ function llegar(E, v) {
 
 // Pasa al siguiente nivel de misil (más alcance y velocidad, misiles más caros).
 function mejorar(E, b) {
-  const B = E.bandos[b], sig = CFG.niveles[B.nivel + 1];
+  const B = E.bandos[b], sig = siguiente(E, b);
   if (!sig) return 'no hay más mejoras';
   const precio = costo(E, b, 'nivel');
   if (B.dinero < precio) return 'falta dinero';
@@ -634,8 +650,8 @@ function pensar(E, B) {
   const cerca = (c) => { let d = 1e9; for (const e of enemigas) d = Math.min(d, distKm(c.lon, c.lat, e.lon, e.lat)); return d; };
 
   // 1b. mejora de misil: tarde y ya crecido, o cuando no le queda nadie a tiro
-  const sig = C.niveles[B.nivel + 1];
-  if (sig && B.dinero >= costo(E, b, 'nivel') + 120 && ((E.t > 480 && mias.length >= B.ini + 6) || (E.t > B.despierta + 60 && !B.enemigo))) mejorar(E, b);
+  const sig = siguiente(E, b);
+  if (sig && B.dinero >= costo(E, b, 'nivel') + 120 && ((E.t > 480 && mias.length >= B.ini + 6 * B.nivel) || (E.t > B.despierta + 60 && !B.enemigo))) mejorar(E, b);
 
   // 1c. ejércitos
   ejercitos(E, B, mias, enemigas);
@@ -732,5 +748,5 @@ function ejercitos(E, B, mias, enemigas) {
   }
 }
 
-const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, mejorarRama, reclutar, marchar, trasladar, defensaDe, ocupada, ingresoCiudad, costo, alcanceBat, bono, fuego, alcanceDe, nivelDe, umbral, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
+const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, mejorarRama, reclutar, marchar, trasladar, defensaDe, ocupada, ingresoCiudad, costo, alcanceBat, bono, fuego, alcanceDe, nivelDe, siguiente, umbral, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
 if (typeof module !== 'undefined') module.exports = IRONDOME;

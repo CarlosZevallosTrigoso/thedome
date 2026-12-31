@@ -1,17 +1,18 @@
 // Mide la dificultad con un jugador simulado sencillo: defiende todas sus ciudades,
 // pone lanzadores cerca del vecino más flojo y dispara salvas de 3 o más.
-// Uso: node herramientas/medir.mjs [dificultad] [minutos] [países separados por coma]
+// Uso: node herramientas/medir.mjs [dificultad] [minutos] [países separados por coma] [sur|america]
 // Sin países mide cuatro, cada uno en su propio proceso.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const J = require('../src/logica.js'), DATOS = require('../src/datos.js'), C = J.CFG;
+const J = require('../src/logica.js'), MAPA = process.argv[5] || process.env.MAPA || 'sur', DATOS = require('../src/datos.js')[MAPA], C = J.CFG;
 const dif = process.argv[2] || 'normal', MIN = +(process.argv[3] || 20);
 if (!process.argv[4]) {
   const { spawn } = await import('node:child_process');
-  await Promise.all(['PER', 'ARG', 'ECU', 'BRA'].map((p) => new Promise((ok) => spawn(process.execPath, [process.argv[1], dif, MIN, p], { stdio: 'inherit' }).on('close', ok))));
+  await Promise.all((MAPA === 'sur' ? ['PER', 'ARG', 'ECU', 'BRA'] : ['PER', 'MEX', 'CUB', 'USA']).map((p) => new Promise((ok) => spawn(process.execPath, [process.argv[1], dif, MIN, p, MAPA], { stdio: 'inherit' }).on('close', ok))));
   process.exit();
 }
 
+const PARTIDAS = MAPA === 'sur' ? 12 : 8;      // el mapa grande tarda más por partida
 function jugar(E, yo) {
   const B = E.bandos[yo]; B.autoI = true; B.autoM = true;
   const mias = J.ciudadesDe(E, yo).filter((c) => c.vida > 0);
@@ -38,6 +39,7 @@ function jugar(E, yo) {
     const obj = n > 0 && ajenas.find((e) => e.tipo === 'ciudad' && !van(e) && km(c, e) <= C.tropa.alcance && n * 0.85 > J.defensaDe(e));
     if (obj) { J.marchar(E, yo, c, obj, n); break; }
   }
+  if (B.nivel > 1 && J.siguiente(E, yo) && !ajenas.some((e) => mias.some((c) => c.lan && J.distKm(c.lon, c.lat, e.lon, e.lat) < J.alcanceDe(E, yo))) && B.dinero >= J.costo(E, yo, 'nivel')) J.mejorar(E, yo);
   if (B.dinero > 450) for (const k of ['escudo', 'poder', 'velocidad']) if (J.costo(E, yo, k) + 150 < B.dinero) { J.mejorarRama(E, yo, k); break; }
   const lans = E.inst.filter((x) => x.tipo === 'lanzador' && J.dueno(x) === yo && x.obra <= 0);
   const alTiro = (e) => lans.some((l) => J.distKm(l.lon, l.lat, e.lon, e.lat) <= R);
@@ -57,12 +59,12 @@ function jugar(E, yo) {
 
 for (const pais of process.argv[4].split(',')) {
   const res = [];
-  for (let s = 1; s <= 12; s++) {
+  for (let s = 1; s <= PARTIDAS; s++) {
     const E = J.crear(DATOS, { semilla: s * 7919, jugador: pais, dificultad: dif });
     let n = 0, max = 1;
     while (!E.fin && E.t < MIN * 60) { J.paso(E, 1 / 30); E.eventos.length = 0; if (++n % 30 === 0) { jugar(E, pais); max = Math.max(max, J.ciudadesDe(E, pais).length); } }
     res.push({ fin: E.fin, t: E.t, max, tengo: J.ciudadesDe(E, pais).length });
   }
   const der = res.filter((r) => r.fin === 'derrota');
-  console.log(`${dif} ${pais}: derrotas ${der.length}/12${der.length ? ' (a los ' + der.map((r) => (r.t / 60).toFixed(0)).join(', ') + ' min)' : ''}, victorias ${res.filter((r) => r.fin === 'victoria').length}, ciudades al final ${res.map((r) => r.tengo).join(' ')}`);
+  console.log(`${dif} ${pais}: derrotas ${der.length}/${PARTIDAS}${der.length ? ' (a los ' + der.map((r) => (r.t / 60).toFixed(0)).join(', ') + ' min)' : ''}, victorias ${res.filter((r) => r.fin === 'victoria').length}, ciudades al final ${res.map((r) => r.tengo).join(' ')}`);
 }
