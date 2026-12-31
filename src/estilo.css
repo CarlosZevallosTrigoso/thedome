@@ -34,6 +34,8 @@ button kbd, p kbd { font: inherit; color: var(--suave); border: 1px solid var(--
 #inicio[hidden], #fin[hidden] { display: none; }
 #inicio > div, #fin > div { max-width: 640px; margin: auto; } #inicio h1, #fin h1 { font-size: 28px; margin-bottom: 8px; } #inicio p, #fin p { margin: 0 0 14px; }
 #mapas, #dif { flex-wrap: wrap; display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+#filtro { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; } #filtro[hidden], #sigue[hidden] { display: none; } #zonas { display: flex; flex-wrap: wrap; gap: 6px; }
+#busca { font: inherit; color: var(--tinta); background: var(--panel); border: 1px solid var(--linea); border-radius: 2px; padding: 5px 8px; width: 150px; } #busca:focus-visible { outline: 1px solid var(--yo); }
 #paises { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
 #paises button { text-align: left; padding: 7px 9px; } #paises button b { display: block; font-size: 13px; } #paises button span { color: var(--suave); font-size: 11px; display: block; }
 @media (max-width: 760px) { #marco { grid-template-columns: 1fr; grid-template-rows: 58% 42%; } #panel { border-left: 0; border-top: 1px solid var(--linea); } #paises { grid-template-columns: repeat(2, 1fr); } }

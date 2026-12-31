@@ -56,6 +56,16 @@ const CFG = {
     DOM: { ingreso: 1.06, texto: 'ingreso total +6 %' },
     JAM: { velMisil: 1.08, texto: 'misiles 8 % más rápidos' },
   },
+  // Ventajas para los países sin una propia: a cada uno le toca siempre la misma, según su código.
+  bonosComunes: [
+    { costoTropa: 0.93, texto: 'ejércitos 7 % más baratos' }, { costoRama: 0.94, texto: 'mejoras 6 % más baratas' },
+    { costoObra: 0.93, texto: 'obras 7 % más baratas' }, { costoMisil: 0.95, texto: 'misiles 5 % más baratos' },
+    { marcha: 1.1, texto: 'ejércitos 10 % más rápidos' }, { alcanceBat: 1.05, texto: 'baterías con 5 % más de alcance' },
+    { ingreso: 1.04, texto: 'ingreso total +4 %' }, { recarga: 0.95, texto: 'lanzadores recargan 5 % antes' },
+    { reparar: 1.15, texto: 'ciudades se reparan 15 % más rápido' }, { costoInter: 0.93, texto: 'interceptores 7 % más baratos' },
+    { traslado: 0.85, texto: 'traslados 15 % más baratos y rápidos' }, { velMisil: 1.05, texto: 'misiles 5 % más rápidos' },
+  ],
+  topeBono: [0.5, 1.8],    // por muchos países que se junten, ninguna ventaja pasa de aquí
   interceptor: { alcance: 320, vel: 320, pk: 0.6, costo: 12 },
   lanzador: { costo: 140, vida: 70, radio: 12, cap: 6, recarga: 3, obra: 10 },
   bateria: { costo: 120, vida: 60, radio: 14, cap: 8, recarga: 1.6, obra: 10 },
@@ -139,6 +149,7 @@ function crear(datos, op) {
     t: 0, rng, cfg: CFG, semilla: op.semilla, jugador: op.jugador || null,
     terr: [], bandos: {}, inst: [], misiles: [], inter: [], viajes: [], eventos: [],
     fin: null, sig: 1, reloj: 0, nivelMax: datos.niveles || 2,
+    meta: datos.meta || 1, lider: datos.lider || CFG.lider,     // parte de las ciudades con la que se gana; umbral de la coalición
     dif: CFG.dificultad[op.dificultad] || CFG.dificultad.normal,
     resiste: CFG.region.resistencia[op.dificultad] || CFG.region.resistencia.normal,
   };
@@ -149,8 +160,8 @@ function crear(datos, op) {
     E.bandos[p.id] = {
       id: p.id, nombre: p.nombre, dinero: p.id === E.jugador ? E.dif.dinero : CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
       agres, defensa: 0.35 + 0.45 * rng(), ini: p.ciudades.length, despierta: 70 + (1 - agres) * 150 + rng() * 30,
-      nivel: 1, ramas: { velocidad: 0, poder: 0, precision: 0, escudo: 0 }, bono: {}, tipo: 'estandar', rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
-      autoM: false, autoI: true,
+      nivel: p.nivel || 1, ramas: { velocidad: 0, poder: 0, precision: 0, escudo: 0 }, bono: {}, tipo: 'estandar', rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
+      autoM: false, autoI: true, autoG: false,
       stats: { lanzados: 0, impactos: 0, intercepciones: 0, conquistas: 0 },
     };
     p.ciudades.forEach((c, i) => {
@@ -200,6 +211,12 @@ const umbral = (c) => Math.max(5, (c.terr.ciudades[0].dueno === c.dueno ? CFG.ca
 // Región ajena en un país que su ocupante aún no completa: rinde la mitad y puede sublevarse.
 const ocupada = (c) => c.dueno !== c.terr.id && c.terr.completo !== c.dueno;
 
+function ventaja(id) {
+  if (CFG.bonos[id]) return CFG.bonos[id];
+  let h = 0; for (let i = 0; i < id.length; i++) h = h * 31 + id.charCodeAt(i) | 0;
+  return CFG.bonosComunes[Math.abs(h) % CFG.bonosComunes.length];
+}
+
 // Recalcula qué países están completos y qué ventajas da eso. Se llama cada vez que una ciudad cambia de manos.
 function recontar(E, avisa) {
   for (const id in E.bandos) E.bandos[id].bono = {};
@@ -209,12 +226,12 @@ function recontar(E, avisa) {
     if (avisa && !todo && T.completo) E.eventos.push({ tipo: 'incompleto', de: T.completo, terr: T });
     T.completo = todo;
     if (!todo) continue;
-    const b = E.bandos[todo].bono, n = CFG.bonos[T.id];
+    const b = E.bandos[todo].bono, n = ventaja(T.id);
     for (const k in n) if (k !== 'texto') b[k] = (b[k] || 1) * n[k];
     for (const c of T.ciudades) c.resist = 0;
   }
 }
-const bono = (E, b, k) => E.bandos[b].bono[k] || 1;
+const bono = (E, b, k) => Math.max(CFG.topeBono[0], Math.min(CFG.topeBono[1], E.bandos[b].bono[k] || 1));
 
 // Precio de cada cosa para un bando, con sus ventajas ya aplicadas.
 function costo(E, b, que) {
@@ -240,7 +257,7 @@ function ciudadesDe(E, b) { return E.inst.filter((x) => x.tipo === 'ciudad' && x
 
 function ingresoCiudad(E, c) {
   const B = E.bandos[c.dueno];
-  return CFG.ciudad.ingreso[c.nivel] * c.vida / c.vidaMax * (ocupada(c) ? CFG.region.ingreso : 1) * (B.bono.ingreso || 1) * (B.ia ? E.dif.ia : 1);
+  return CFG.ciudad.ingreso[c.nivel] * c.vida / c.vidaMax * (ocupada(c) ? CFG.region.ingreso : 1) * bono(E, c.dueno, 'ingreso') * (B.ia ? E.dif.ia : 1);
 }
 function ingresoDe(E, b) {
   let s = 0;
@@ -505,7 +522,7 @@ function paso(E, dt) {
       if (x.obra > 0) { x.obra -= dt; if (x.obra <= 0) { x.obra = 0; E.eventos.push({ tipo: 'listo', de: B.id, inst: x }); } }
       if (x.cool > 0) x.cool -= dt;
     }
-    if (x.vida < x.vidaMax && E.t - x.golpe > 8) x.vida = Math.min(x.vidaMax, x.vida + C.reparar * ((x.ciudad || x).ocupado ? 3 : 1) * (B.bono.reparar || 1) * dt);
+    if (x.vida < x.vidaMax && E.t - x.golpe > 8) x.vida = Math.min(x.vidaMax, x.vida + C.reparar * ((x.ciudad || x).ocupado ? 3 : 1) * bono(E, B.id, 'reparar') * dt);
   }
 
   // ejércitos en marcha y traslados
@@ -530,14 +547,21 @@ function paso(E, dt) {
   }
 
   // baterías: un interceptor por misil a la vez, primero el más próximo a impactar
-  for (const x of E.inst) {
+  // los misiles se agrupan antes por el bando al que amenazan: con cientos de baterías ahorra casi todo el recorrido
+  const amenaza = new Map();
+  for (const m of E.misiles) {
+    if (!m.vivo || m.asig > 0) continue;
+    const blanco = m.objetivo.vida > 0 || m.objetivo.tipo === 'ciudad' ? dueno(m.objetivo) : m.contra;
+    if (blanco === m.de) continue;
+    const l = amenaza.get(blanco); if (l) l.push(m); else amenaza.set(blanco, [m]);
+  }
+  if (amenaza.size) for (const x of E.inst) {
     if (x.tipo !== 'bateria' || x.obra > 0 || x.stock <= 0 || x.cool > 0) continue;
-    const o = dueno(x);
+    const o = dueno(x), contra = amenaza.get(o);
+    if (!contra) continue;
     let mejor = null;
-    for (const m of E.misiles) {
-      if (!m.vivo || m.asig > 0 || m.de === o) continue;
-      const blanco = m.objetivo.vida > 0 || m.objetivo.tipo === 'ciudad' ? dueno(m.objetivo) : m.contra;
-      if (blanco !== o) continue;
+    for (const m of contra) {
+      if (m.asig > 0) continue;
       if (distKm(x.lon, x.lat, m.lon, m.lat) > alcanceBat(E, o)) continue;
       if (!mejor || m.T - m.t < mejor.T - mejor.t) mejor = m;
     }
@@ -582,6 +606,7 @@ function paso(E, dt) {
         const x = E.inst.filter((y) => y.tipo === tipo && dueno(y) === id && y.obra <= 0 && y.stock < y.cap).sort((p, q) => p.stock - q.stock)[0];
         if (x) comprar(E, id, x);
       }
+      if (B.autoG) guarnecer(E, B, ciudadesDe(E, id), 60);
     }
     for (const c of E.inst) {
       if (c.tipo !== 'ciudad') continue;
@@ -596,7 +621,10 @@ function paso(E, dt) {
     }
     if (E.jugador) {
       if (!E.bandos[E.jugador].vivo) E.fin = 'derrota';
-      else if (E.inst.every((x) => x.tipo !== 'ciudad' || x.dueno === E.jugador)) E.fin = 'victoria';
+      else {
+        let n = 0, m = 0; for (const x of E.inst) if (x.tipo === 'ciudad') { n++; if (x.dueno === E.jugador) m++; }
+        if (m >= n * E.meta) E.fin = 'victoria';
+      }
     } else if (Object.values(E.bandos).filter((B) => B.vivo).length === 1) E.fin = 'fin';
   }
 
@@ -641,7 +669,7 @@ function pensar(E, B) {
       integ /= suyas.length || 1;
       const razon = Math.max(0.2, Math.min(2, mio / (ingresoDe(E, f) + 1)));
       const n = r * 0.5 + B.agres * (20 * razon + 25 * (1 - integ)) + E.rng() * 8 + (f === B.enemigo ? 10 : 0)
-        + Math.max(0, suyas.length / total - C.lider) * 160;      // coalición: quien crece demasiado se vuelve el blanco de todos
+        + Math.max(0, suyas.length / total - E.lider) * 160;      // coalición: quien crece demasiado se vuelve el blanco de todos
       if (n > nota) { nota = n; mejor = f; }
     }
     B.enemigo = mejor;
@@ -723,15 +751,25 @@ function ojiva(E, B, e) {
   return (!bat || bat.stock < 2) && e.vida > 55 && B.dinero > 110 ? 'pesado' : 'estandar';
 }
 
+// Manda un ejército a la región ocupada que está más cerca de sublevarse. Si no hay de dónde sacarlo, lo recluta
+// cerca (salvo soloMover) con el dinero que pase de `reserva`. Devuelve la región que lo necesitaba.
+function guarnecer(E, B, mias, reserva, soloMover) {
+  const b = B.id, T = CFG.tropa, km = (p, q) => distKm(p.lon, p.lat, q.lon, q.lat);
+  const mal = mias.filter((c) => !c.tropas && (soloMover ? c.resist > 25 : c.resist > 0 || (ocupada(c) && E.bandos[c.terr.id].vivo)) && !E.viajes.some((v) => v.de === b && v.n && v.hacia === c)).sort((p, q) => q.resist - p.resist)[0];
+  if (!mal) return null;
+  const cerca = (l) => l.sort((p, q) => km(p, mal) - km(q, mal))[0];
+  const de = cerca(mias.filter((c) => c.tropas > (ocupada(c) ? 1 : 0) && km(c, mal) <= T.alcance));
+  if (de) marchar(E, b, de, mal, 1);
+  else if (!soloMover && B.dinero >= costo(E, b, 'tropa') + reserva) {
+    const c = cerca(mias.filter((x) => !ocupada(x) && x.vida >= 30 && x.tropas < T.max && km(x, mal) <= T.alcance));
+    if (c) reclutar(E, b, c);
+  }
+  return mal;
+}
+
 function ejercitos(E, B, mias, enemigas) {
   const b = B.id, T = CFG.tropa, km = (p, q) => distKm(p.lon, p.lat, q.lon, q.lat);
-  const van = (c) => E.viajes.some((v) => v.de === b && v.n && v.hacia === c);
-  // sofocar la resistencia antes de que se subleven
-  const mal = mias.filter((c) => c.resist > 25 && !c.tropas && !van(c)).sort((p, q) => q.resist - p.resist)[0];
-  if (mal) {
-    const de = mias.filter((c) => c.tropas > (ocupada(c) ? 1 : 0) && km(c, mal) <= T.alcance).sort((p, q) => km(p, mal) - km(q, mal))[0];
-    if (de) marchar(E, b, de, mal, 1);
-  }
+  const mal = guarnecer(E, B, mias, 25, true);
   // reclutar donde haga falta: cerca de lo que se subleva o del enemigo
   const total = mias.reduce((s, c) => s + c.tropas, 0), foco = mal || enemigas[0];
   if ((mal || B.enemigo) && total < 2 + Math.round(mias.length * (0.3 + 0.5 * B.agres)) && B.dinero >= costo(E, b, 'tropa') + (mal ? 0 : 110)) {
@@ -743,10 +781,10 @@ function ejercitos(E, B, mias, enemigas) {
   for (const c of mias) {
     const n = c.tropas - (ocupada(c) ? 1 : 0);
     if (n < 1) continue;
-    const obj = enemigas.find((e) => e.tipo === 'ciudad' && !van(e) && km(c, e) <= T.alcance && n * 0.85 > defensaDe(e));
+    const obj = enemigas.find((e) => e.tipo === 'ciudad' && !E.viajes.some((v) => v.de === b && v.n && v.hacia === e) && km(c, e) <= T.alcance && n * 0.85 > defensaDe(e));
     if (obj) { marchar(E, b, c, obj, n); return; }
   }
 }
 
-const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, mejorarRama, reclutar, marchar, trasladar, defensaDe, ocupada, ingresoCiudad, costo, alcanceBat, bono, fuego, alcanceDe, nivelDe, siguiente, umbral, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
+const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, mejorarRama, reclutar, marchar, trasladar, defensaDe, ocupada, ventaja, ingresoCiudad, costo, alcanceBat, bono, fuego, alcanceDe, nivelDe, siguiente, umbral, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
 if (typeof module !== 'undefined') module.exports = IRONDOME;
