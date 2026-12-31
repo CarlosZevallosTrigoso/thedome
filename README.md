@@ -1,8 +1,8 @@
 # irondome
 
-Juego de estrategia en tiempo real para navegador. Eliges un país, construyes lanzadores y baterías interceptoras, y haces capitular a los demás a misilazos. Un solo `index.html`, sin dependencias ni conexión.
+Juego de estrategia en tiempo real para navegador. Eliges un país, construyes lanzadores y baterías interceptoras, y tomas a los demás región por región a misilazos. Un solo `index.html`, sin dependencias ni conexión.
 
-Versión 0.3: acto 1, Sudamérica, con misil zonal (1200 km), mejora a continental (3200 km, tecla `U`) un interceptor y tres dificultades.
+Versión 0.4: acto 1, Sudamérica, con misil zonal (1200 km), mejora a continental (3200 km, tecla `U`) un interceptor y tres dificultades.
 
 ## Jugar
 

@@ -47,28 +47,33 @@ test('órdenes: construir, comprar y lanzar respetan dinero, dueño y alcance', 
   assert.equal(J.lanzar(E, 'PER', lima.lan, lima), 'es territorio propio');
 });
 
-test('una salva daña, puntúa y termina en capitulación', () => {
+test('las ciudades caen una por una y el país desaparece con la última', () => {
   const E = J.crear(DATOS, { semilla: 5, jugador: 'ARG' });
   for (const id in E.bandos) E.bandos[id].despierta = 1e9;       // el resto en paz
   const A = E.terr.find((t) => t.id === 'ARG'), U = E.terr.find((t) => t.id === 'URY');
   const lan = A.ciudades[0].lan;
   let lanzados = 0;
-  for (let i = 0; i < 4000 && U.dueno === 'URY'; i++) {
+  const caidas = [];
+  const suyas = () => U.ciudades.filter((c) => c.dueno === 'URY');
+  for (let i = 0; i < 4000 && suyas().length; i++) {
     E.bandos.ARG.dinero = 1000;
     if (lan.stock < 1) J.comprar(E, 'ARG', lan);
-    const obj = U.ciudades[i % U.ciudades.length];
+    const obj = suyas().sort((a, b) => J.distKm(lan.lon, lan.lat, a.lon, a.lat) - J.distKm(lan.lon, lan.lat, b.lon, b.lat))[0];
+    if (J.distKm(lan.lon, lan.lat, obj.lon, obj.lat) > J.alcanceDe(E, 'ARG')) J.mejorar(E, 'ARG');
     if (J.lanzar(E, 'ARG', lan, obj) === '') lanzados++;
     correr(E, 1);
+    const n = U.ciudades.length - suyas().length; if (n > caidas.length) caidas.push(E.t.toFixed(0));
   }
-  assert.equal(U.dueno, 'ARG', 'Uruguay debió capitular');
+  assert.ok(U.ciudades.every((c) => c.dueno === 'ARG'), 'todo Uruguay debió caer');
+  assert.ok(new Set(caidas).size > 1, 'las ciudades no caen todas a la vez');
   assert.equal(E.bandos.URY.vivo, false);
   assert.ok(E.bandos.ARG.puntos > 0 && E.bandos.ARG.stats.impactos > 0);
-  console.log(`   Uruguay capituló tras ${lanzados} misiles, t=${E.t.toFixed(0)} s, puntos ${E.bandos.ARG.puntos}`);
+  console.log(`   Uruguay cayó ciudad por ciudad (s ${caidas.join(', ')}) tras ${lanzados} misiles, puntos ${E.bandos.ARG.puntos}`);
   sano(E);
 });
 
 test('misma semilla, misma partida', () => {
-  const firma = (s) => { const E = J.crear(DATOS, { semilla: s }); correr(E, 300); return E.terr.map((t) => t.dueno).join() + Object.values(E.bandos).map((b) => b.dinero.toFixed(3)).join(); };
+  const firma = (s) => { const E = J.crear(DATOS, { semilla: s }); correr(E, 300); return E.inst.filter((x) => x.tipo === 'ciudad').map((c) => c.dueno).join() + Object.values(E.bandos).map((b) => b.dinero.toFixed(3)).join(); };
   assert.equal(firma(11), firma(11));
 });
 
@@ -78,7 +83,7 @@ test('partidas completas entre IAs sin valores rotos', () => {
     let max = 0;
     for (let k = 0; k < 20 && !E.fin; k++) { correr(E, 60); max = Math.max(max, E.misiles.length); sano(E); }
     const vivos = Object.values(E.bandos).filter((b) => b.vivo);
-    console.log(`   semilla ${s}: t=${E.t.toFixed(0)} s, quedan ${vivos.length} (${vivos.map((b) => b.id + ':' + E.terr.filter((t) => t.dueno === b.id).length).join(' ')}), misiles simultáneos máx ${max}`);
+    console.log(`   semilla ${s}: t=${E.t.toFixed(0)} s, quedan ${vivos.length} (${vivos.map((b) => b.id + ':' + J.ciudadesDe(E, b.id).length).join(' ')}), misiles simultáneos máx ${max}`);
   }
 });
 
@@ -96,4 +101,13 @@ test('la mejora a continental amplía el alcance y encarece el misil', () => {
   assert.equal(J.mejorar(E, 'PER'), 'no hay más mejoras');
   lima.lan.stock = 0; J.comprar(E, 'PER', lima.lan);
   assert.equal(E.bandos.PER.dinero, 500 - 45);
+});
+
+test('sin su capital, las demás ciudades de un país se rinden antes', () => {
+  const E = J.crear(DATOS, { semilla: 9 });
+  const P = E.terr.find((t) => t.id === 'PER'), otra = P.ciudades[2];
+  assert.equal(J.umbral(otra), J.CFG.cae);
+  P.ciudades[0].dueno = 'CHL';
+  assert.equal(J.umbral(otra), J.CFG.caeSinCapital);
+  assert.equal(J.dueno(otra.terr.ciudades[0].lan), 'CHL');
 });

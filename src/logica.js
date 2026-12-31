@@ -13,7 +13,8 @@ const CFG = {
   ciudad: { vida: 100, radio: [0, 22, 30, 40], ingreso: [0, 2, 4, 7] },
   separacion: 55,          // km entre la ciudad y sus instalaciones
   reparar: 0.4,            // vida por segundo, tras 8 s sin recibir golpes
-  capitula: 0.4,           // integridad bajo la cual un país se rinde
+  cae: 30,                 // vida bajo la cual una ciudad se rinde y su región cambia de dueño
+  caeSinCapital: 50,       // lo mismo cuando la capital de su país está en otras manos
   dineroInicial: 260,
   // ia: factor de ingreso de los países rivales. calma: segundos en que nadie ataca al jugador sin provocación.
   // atacantes: cuántos rivales pueden tenerlo de enemigo a la vez sin que él los haya golpeado. dinero: con cuánto empieza.
@@ -22,7 +23,7 @@ const CFG = {
     normal: { ia: 0.7, calma: 300, atacantes: 1, dinero: 380 },
     dificil: { ia: 0.9, calma: 90, atacantes: 3, dinero: 260 },
   },
-  puntos: { ciudad: 1, bateria: 2, lanzador: 3, destruir: 20, diana: 10, intercepcion: 8, conquista: 150 },
+  puntos: { ciudad: 1, bateria: 2, lanzador: 3, destruir: 20, diana: 10, intercepcion: 8, conquista: 150, capital: 300 },
 };
 
 const RAD = Math.PI / 180, RT = 6371;
@@ -90,12 +91,12 @@ function crear(datos, op) {
     dif: CFG.dificultad[op.dificultad] || CFG.dificultad.normal,
   };
   for (const p of datos.paises) {
-    const T = { id: p.id, nombre: p.nombre, dueno: p.id, origen: p.id, anillos: p.anillos, ciudades: [], ocupado: 0, danoPor: {} };
+    const T = { id: p.id, nombre: p.nombre, anillos: p.anillos, ciudades: [] };
     E.terr.push(T);
     const agres = 0.3 + 0.7 * rng();
     E.bandos[p.id] = {
       id: p.id, nombre: p.nombre, dinero: p.id === E.jugador ? E.dif.dinero : CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
-      agres, defensa: 0.35 + 0.45 * rng(), despierta: 70 + (1 - agres) * 150 + rng() * 30,
+      agres, defensa: 0.35 + 0.45 * rng(), ini: p.ciudades.length, despierta: 70 + (1 - agres) * 150 + rng() * 30,
       nivel: 1, rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
       autoM: false, autoI: true,
       stats: { lanzados: 0, impactos: 0, intercepciones: 0, conquistas: 0 },
@@ -104,7 +105,7 @@ function crear(datos, op) {
       const ciudad = {
         id: E.sig++, tipo: 'ciudad', terr: T, nombre: c[0], lon: c[1], lat: c[2], nivel: c[3], capital: i === 0,
         vida: CFG.ciudad.vida, vidaMax: CFG.ciudad.vida, radio: CFG.ciudad.radio[c[3]], golpe: -99,
-        lan: null, bat: null, rumbo: 0,
+        lan: null, bat: null, rumbo: 0, dueno: p.id, ocupado: 0, danoPor: {},
       };
       // orientar las instalaciones hacia tierra firme cuando se puede
       const r0 = rng() * Math.PI * 2;
@@ -139,7 +140,9 @@ function instalar(E, ciudad, tipo) {
 
 // ───────────────────────── consultas
 
-const dueno = (x) => x.terr.dueno;
+// El dueño se lleva por ciudad: cada una arrastra su región y sus instalaciones.
+const dueno = (x) => (x.ciudad || x).dueno;
+const umbral = (c) => (c.terr.ciudades[0].dueno === c.dueno ? CFG.cae : CFG.caeSinCapital);
 
 function integridad(T) {
   let a = 0, b = 0;
@@ -147,23 +150,23 @@ function integridad(T) {
   return a / b;
 }
 
-function ciudadesDe(E, b) { return E.inst.filter((x) => x.tipo === 'ciudad' && x.terr.dueno === b); }
+function ciudadesDe(E, b) { return E.inst.filter((x) => x.tipo === 'ciudad' && x.dueno === b); }
 
 function ingresoDe(E, b) {
   let s = 0;
-  for (const x of E.inst) if (x.tipo === 'ciudad' && x.terr.dueno === b) s += CFG.ciudad.ingreso[x.nivel] * x.vida / x.vidaMax;
+  for (const x of E.inst) if (x.tipo === 'ciudad' && x.dueno === b) s += CFG.ciudad.ingreso[x.nivel] * x.vida / x.vidaMax;
   return s * (E.bandos[b].ia ? E.dif.ia : 1);
 }
 
 const nivelDe = (E, b) => CFG.niveles[E.bandos[b].nivel];
 const alcanceDe = (E, b) => nivelDe(E, b).alcance;
-function enAlcance(E, lan, obj) { return distKm(lan.lon, lan.lat, obj.lon, obj.lat) <= alcanceDe(E, lan.terr.dueno); }
+function enAlcance(E, lan, obj) { return distKm(lan.lon, lan.lat, obj.lon, obj.lat) <= alcanceDe(E, dueno(lan)); }
 
 // Lanzadores de `b` que alcanzan a `obj`, con cuántos están listos y cuántos misiles suman.
 function disponibles(E, b, obj) {
   const r = { lanzadores: [], listos: 0, misiles: 0 };
   for (const x of E.inst) {
-    if (x.tipo !== 'lanzador' || x.terr.dueno !== b || x.obra > 0 || !enAlcance(E, x, obj)) continue;
+    if (x.tipo !== 'lanzador' || dueno(x) !== b || x.obra > 0 || !enAlcance(E, x, obj)) continue;
     r.lanzadores.push(x); r.misiles += x.stock;
     if (x.stock > 0 && x.cool <= 0) r.listos++;
   }
@@ -252,7 +255,7 @@ function impacto(E, m) {
     if (o !== m.de) {
       const O = E.bandos[o];
       O.rencor[m.de] = (O.rencor[m.de] || 0) + g; O.golpeado = E.t;
-      x.terr.danoPor[m.de] = (x.terr.danoPor[m.de] || 0) + g;
+      const c = x.ciudad || x; c.danoPor[m.de] = (c.danoPor[m.de] || 0) + g;
       dano += g; pts += g * P[x.tipo];
       if (x === m.objetivo && d < x.radio * 0.5) { diana = true; pts += P.diana; }
       if (x.vida <= 0 && x.tipo !== 'ciudad') pts += P.destruir;
@@ -269,17 +272,18 @@ function impacto(E, m) {
   E.eventos.push({ tipo: 'impacto', de: m.de, contra: m.contra, lon: m.lo1, lat: m.la1, puntos: pts, dano, diana });
 }
 
-function capitular(E, T) {
+// Una ciudad se rinde: ella, su región y sus instalaciones pasan a quien más la golpeó.
+function caer(E, c) {
   let conq = null, mx = 0;
-  for (const f in T.danoPor) if (f !== T.dueno && E.bandos[f].vivo && T.danoPor[f] > mx) { mx = T.danoPor[f]; conq = f; }
+  for (const f in c.danoPor) if (f !== c.dueno && E.bandos[f].vivo && c.danoPor[f] > mx) { mx = c.danoPor[f]; conq = f; }
   if (!conq) return;
-  const antes = T.dueno;
-  T.dueno = conq; T.ocupado = E.t; T.danoPor = {};
-  for (const c of T.ciudades) for (const x of [c.lan, c.bat]) if (x) { x.stock = 0; x.cool = 0; }
-  const C = E.bandos[conq];
-  C.puntos += CFG.puntos.conquista * T.ciudades.length; C.stats.conquistas++;
-  E.eventos.push({ tipo: 'capitula', terr: T, de: conq, contra: antes });
-  if (!E.terr.some((t) => t.dueno === antes)) {
+  const antes = c.dueno;
+  c.dueno = conq; c.ocupado = E.t; c.danoPor = {};
+  for (const x of [c.lan, c.bat]) if (x) { x.stock = 0; x.cool = 0; }
+  const B = E.bandos[conq];
+  B.puntos += c.capital ? CFG.puntos.capital : CFG.puntos.conquista; B.stats.conquistas++;
+  E.eventos.push({ tipo: 'cae', ciudad: c, de: conq, contra: antes });
+  if (!E.inst.some((x) => x.tipo === 'ciudad' && x.dueno === antes)) {
     E.bandos[antes].vivo = false;
     E.eventos.push({ tipo: 'eliminado', bando: antes, de: conq });
   }
@@ -292,14 +296,14 @@ function paso(E, dt) {
 
   // economía, obras, recargas y reparación
   for (const x of E.inst) {
-    const B = E.bandos[x.terr.dueno];
+    const B = E.bandos[dueno(x)];
     if (x.tipo === 'ciudad') {
       B.dinero += C.ciudad.ingreso[x.nivel] * (x.vida / x.vidaMax) * dt * (B.ia ? E.dif.ia : 1);
     } else {
       if (x.obra > 0) { x.obra -= dt; if (x.obra <= 0) { x.obra = 0; E.eventos.push({ tipo: 'listo', de: B.id, inst: x }); } }
       if (x.cool > 0) x.cool -= dt;
     }
-    if (x.vida < x.vidaMax && E.t - x.golpe > 8) x.vida = Math.min(x.vidaMax, x.vida + C.reparar * (x.terr.ocupado ? 3 : 1) * dt);
+    if (x.vida < x.vidaMax && E.t - x.golpe > 8) x.vida = Math.min(x.vidaMax, x.vida + C.reparar * ((x.ciudad || x).ocupado ? 3 : 1) * dt);
   }
 
   // misiles
@@ -314,7 +318,7 @@ function paso(E, dt) {
   // baterías: un interceptor por misil a la vez, primero el más próximo a impactar
   for (const x of E.inst) {
     if (x.tipo !== 'bateria' || x.obra > 0 || x.stock <= 0 || x.cool > 0) continue;
-    const o = x.terr.dueno;
+    const o = dueno(x);
     let mejor = null;
     for (const m of E.misiles) {
       if (!m.vivo || m.asig > 0 || m.de === o) continue;
@@ -352,7 +356,7 @@ function paso(E, dt) {
   if (E.inter.length && !E.inter[0].vivo || E.inter.length > 64) E.inter = E.inter.filter((i) => i.vivo);
   if (E.inst.some((x) => x.vida <= 0 && x.tipo !== 'ciudad')) E.inst = E.inst.filter((x) => x.vida > 0 || x.tipo === 'ciudad');
 
-  // cada medio segundo: reabastecimiento automático, capitulaciones y fin de partida
+  // cada medio segundo: reabastecimiento automático, caídas de ciudades y fin de partida
   E.reloj += dt;
   if (E.reloj >= 0.5) {
     E.reloj -= 0.5;
@@ -361,18 +365,18 @@ function paso(E, dt) {
       if (!B.vivo || B.ia) continue;
       for (const tipo of ['bateria', 'lanzador']) {
         if (!(tipo === 'bateria' ? B.autoI : B.autoM)) continue;
-        const x = E.inst.filter((y) => y.tipo === tipo && y.terr.dueno === id && y.obra <= 0 && y.stock < y.cap).sort((p, q) => p.stock - q.stock)[0];
+        const x = E.inst.filter((y) => y.tipo === tipo && dueno(y) === id && y.obra <= 0 && y.stock < y.cap).sort((p, q) => p.stock - q.stock)[0];
         if (x) comprar(E, id, x);
       }
     }
-    for (const T of E.terr) {
-      const g = integridad(T);
-      if (T.ocupado) { if (g >= 0.5 || E.t - T.ocupado > 45) T.ocupado = 0; continue; }
-      if (g < C.capitula) capitular(E, T);
+    for (const c of E.inst) {
+      if (c.tipo !== 'ciudad') continue;
+      if (c.ocupado) { if (c.vida >= 60 || E.t - c.ocupado > 45) c.ocupado = 0; continue; }
+      if (c.vida < umbral(c)) caer(E, c);
     }
     if (E.jugador) {
       if (!E.bandos[E.jugador].vivo) E.fin = 'derrota';
-      else if (E.terr.every((T) => T.dueno === E.jugador)) E.fin = 'victoria';
+      else if (E.inst.every((x) => x.tipo !== 'ciudad' || x.dueno === E.jugador)) E.fin = 'victoria';
     } else if (Object.values(E.bandos).filter((B) => B.vivo).length === 1) E.fin = 'fin';
   }
 
@@ -421,12 +425,12 @@ function pensar(E, B) {
     }
     B.enemigo = mejor;
   }
-  const enemigas = B.enemigo ? E.inst.filter((x) => x.terr.dueno === B.enemigo) : [];
+  const enemigas = B.enemigo ? E.inst.filter((x) => dueno(x) === B.enemigo) : [];
   const cerca = (c) => { let d = 1e9; for (const e of enemigas) d = Math.min(d, distKm(c.lon, c.lat, e.lon, e.lat)); return d; };
 
   // 1b. mejora de misil: tarde y ya crecido, o cuando no le queda nadie a tiro
   const sig = C.niveles[B.nivel + 1];
-  if (sig && B.dinero >= sig.mejora + 120 && ((E.t > 480 && E.terr.filter((T) => T.dueno === b).length >= 3) || (E.t > B.despierta + 60 && !B.enemigo))) mejorar(E, b);
+  if (sig && B.dinero >= sig.mejora + 120 && ((E.t > 480 && mias.length >= B.ini + 6) || (E.t > B.despierta + 60 && !B.enemigo))) mejorar(E, b);
 
   // 2. una obra por vez
   const vivas = mias.filter((c) => c.vida > 0);
@@ -447,7 +451,7 @@ function pensar(E, B) {
     let k = 0;
     for (const x of E.inst) {
       if (k >= 2 || B.dinero < costo + reserva) break;
-      if (x.tipo === tipo && x.terr.dueno === b && x.obra <= 0 && x.stock < x.cap && filtro(x)) { comprar(E, b, x); k++; }
+      if (x.tipo === tipo && dueno(x) === b && x.obra <= 0 && x.stock < x.cap && filtro(x)) { comprar(E, b, x); k++; }
     }
   };
   const bats = () => llenar('bateria', C.interceptor.costo, () => true);
@@ -456,7 +460,7 @@ function pensar(E, B) {
 
   // 4. disparar en salvas: junta misiles y los suelta a la vez para saturar la defensa
   if (!B.enemigo) { B.salva = false; return; }
-  const listos = E.inst.filter((x) => x.tipo === 'lanzador' && x.terr.dueno === b && x.obra <= 0 && x.stock > 0 && enemigas.some((e) => enAlcance(E, x, e)));
+  const listos = E.inst.filter((x) => x.tipo === 'lanzador' && dueno(x) === b && x.obra <= 0 && x.stock > 0 && enemigas.some((e) => enAlcance(E, x, e)));
   const total = listos.reduce((s, x) => s + x.stock, 0);
   if (!B.salva && total >= 2 + Math.round(B.agres * 4)) B.salva = true;
   if (B.salva && total === 0) B.salva = false;
@@ -466,7 +470,9 @@ function pensar(E, B) {
     let suma = 0; const op = [];
     for (const e of enemigas) {
       if (e.vida <= 0 && e.tipo !== 'ciudad' || !enAlcance(E, l, e)) continue;
-      const w = e.tipo === 'bateria' ? 3 : e.tipo === 'lanzador' ? (e.stock > 0 ? 3.2 : 2.4) : e.nivel * (e.vida / e.vidaMax + 0.15);
+      // prefiere lo cercano y la ciudad ya tocada, para rematarla en vez de repartir golpes
+      const c = e.ciudad || e, prox = 1 / (1 + distKm(l.lon, l.lat, e.lon, e.lat) / 500), toque = 1.7 - c.vida / c.vidaMax;
+      const w = (e.tipo === 'bateria' ? 3 : e.tipo === 'lanzador' ? (e.stock > 0 ? 3.2 : 2.4) : 1.2 + 0.6 * e.nivel) * prox * toque * toque;
       suma += w; op.push([e, w]);
     }
     let r = E.rng() * suma;
@@ -474,5 +480,5 @@ function pensar(E, B) {
   }
 }
 
-const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, fuego, alcanceDe, nivelDe, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
+const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, fuego, alcanceDe, nivelDe, umbral, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
 if (typeof module !== 'undefined') module.exports = IRONDOME;

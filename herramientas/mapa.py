@@ -2,7 +2,7 @@
 """Genera src/datos.js a partir de Natural Earth 1:50m (dominio público).
 
 Uso: python3 -I herramientas/mapa.py PAISES.geojson CIUDADES.geojson > src/datos.js
-Fuentes: ne_50m_admin_0_countries y ne_50m_populated_places_simple
+Fuentes: ne_50m_admin_0_countries y ne_10m_populated_places_simple
 (https://github.com/nvkelso/natural-earth-vector, carpeta geojson/).
 """
 import json, math, sys
@@ -12,10 +12,10 @@ TOL = 0.06                                    # grados, Douglas-Peucker
 AREA_MIN = 0.05                               # grados², islas menores se descartan
 # código: (nombre, ciudades que tendrá)
 JUGABLES = {
-    'ARG': ('Argentina', 6), 'BOL': ('Bolivia', 4), 'BRA': ('Brasil', 9),
-    'CHL': ('Chile', 5), 'COL': ('Colombia', 5), 'ECU': ('Ecuador', 3),
-    'GUY': ('Guyana', 2), 'PRY': ('Paraguay', 3), 'PER': ('Perú', 5),
-    'SUR': ('Surinam', 2), 'URY': ('Uruguay', 2), 'VEN': ('Venezuela', 5),
+    'ARG': ('Argentina', 8), 'BOL': ('Bolivia', 5), 'BRA': ('Brasil', 12),
+    'CHL': ('Chile', 6), 'COL': ('Colombia', 6), 'ECU': ('Ecuador', 4),
+    'GUY': ('Guyana', 3), 'PRY': ('Paraguay', 4), 'PER': ('Perú', 7),
+    'SUR': ('Surinam', 3), 'URY': ('Uruguay', 3), 'VEN': ('Venezuela', 6),
 }
 NOMBRES = {
     'Bogota': 'Bogotá', 'Sao Paulo': 'São Paulo', 'Brasilia': 'Brasília', 'Asuncion': 'Asunción',
