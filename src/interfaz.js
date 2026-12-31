@@ -13,6 +13,8 @@
   const LON0 = -58, LAT0 = -21.5, KX = 111.32 * Math.cos(15 * RAD), KY = 111.32;
   const proy = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY];
 
+  let dif = 'facil';
+  try { const d = localStorage.getItem('irondome.dificultad'); if (C.dificultad[d]) dif = d; } catch (e) { /* sin almacenamiento */ }
   let E = null, yo = null, sel = null, sobre = null, vel = 1, mudo = false;
   let W = 0, H = 0, dpr = 1, k0 = 0.1;
   const cam = { x: 0, y: 0, k: 0.1 };
@@ -446,11 +448,14 @@
       const ing = p.ciudades.reduce((s, c) => s + C.ciudad.ingreso[c[3]], 0);
       return `<button data-pais="${p.id}"><b style="color:${COLOR[p.id]}">${p.nombre}</b><span>${p.ciudades.length} ${p.ciudades.length === 1 ? 'ciudad' : 'ciudades'} · +${ing}/s</span><span>${etiqueta(ing)}</span></button>`;
     }).join('');
+    const pintar = () => { for (const b of document.querySelectorAll('#dif button')) b.classList.toggle('on', b.dataset.d === dif); };
+    $('dif').addEventListener('click', (e) => { const b = e.target.closest('button[data-d]'); if (!b) return; dif = b.dataset.d; try { localStorage.setItem('irondome.dificultad', dif); } catch (x) { /* da igual */ } pintar(); });
+    pintar();
     $('paises').addEventListener('click', (e) => { const b = e.target.closest('button[data-pais]'); if (b) empezar(b.dataset.pais); });
   }
   function empezar(id) {
     yo = id; sel = null; fx.length = 0; parte.length = 0;
-    E = J.crear(DATOS, { semilla, jugador: id });
+    E = J.crear(DATOS, { semilla, jugador: id, dificultad: dif });
     $('inicio').hidden = true;
     const cap = E.terr.find((T) => T.id === id).ciudades[0], p = proy(cap.lon, cap.lat);
     cam.k = k0 * 1.9; cam.x = p[0]; cam.y = p[1];
@@ -461,7 +466,7 @@
   function fin() {
     const B = E.bandos[yo], s = B.stats;
     $('finT').textContent = E.fin === 'victoria' ? 'El continente es tuyo' : 'Has capitulado';
-    $('finP').innerHTML = `Puntos <b>${dinero(B.puntos)}</b> en ${Math.floor(E.t / 60)} min ${Math.floor(E.t % 60)} s.<br>Misiles lanzados ${s.lanzados}, con efecto ${s.impactos}. Intercepciones ${s.intercepciones}. Países conquistados ${s.conquistas}.<br><span class="tenue">Semilla ${semilla}</span>`;
+    $('finP').innerHTML = `Puntos <b>${dinero(B.puntos)}</b> en ${Math.floor(E.t / 60)} min ${Math.floor(E.t % 60)} s.<br>Misiles lanzados ${s.lanzados}, con efecto ${s.impactos}. Intercepciones ${s.intercepciones}. Países conquistados ${s.conquistas}.<br><span class="tenue">Dificultad ${{ facil: 'tranquila', normal: 'normal', dificil: 'dura' }[dif]} · semilla ${semilla}</span>`;
     $('fin').hidden = false;
   }
 

@@ -15,7 +15,13 @@ const CFG = {
   reparar: 0.4,            // vida por segundo, tras 8 s sin recibir golpes
   capitula: 0.4,           // integridad bajo la cual un país se rinde
   dineroInicial: 260,
-  iaIngreso: 0.85,
+  // ia: factor de ingreso de los países rivales. calma: segundos en que nadie ataca al jugador sin provocación.
+  // atacantes: cuántos rivales pueden tenerlo de enemigo a la vez sin que él los haya golpeado. dinero: con cuánto empieza.
+  dificultad: {
+    facil: { ia: 0.5, calma: 480, atacantes: 1, dinero: 500 },
+    normal: { ia: 0.7, calma: 300, atacantes: 1, dinero: 380 },
+    dificil: { ia: 0.9, calma: 90, atacantes: 3, dinero: 260 },
+  },
   puntos: { ciudad: 1, bateria: 2, lanzador: 3, destruir: 20, diana: 10, intercepcion: 8, conquista: 150 },
 };
 
@@ -81,13 +87,14 @@ function crear(datos, op) {
     t: 0, rng, cfg: CFG, semilla: op.semilla, jugador: op.jugador || null,
     terr: [], bandos: {}, inst: [], misiles: [], inter: [], eventos: [],
     fin: null, sig: 1, reloj: 0,
+    dif: CFG.dificultad[op.dificultad] || CFG.dificultad.normal,
   };
   for (const p of datos.paises) {
     const T = { id: p.id, nombre: p.nombre, dueno: p.id, origen: p.id, anillos: p.anillos, ciudades: [], ocupado: 0, danoPor: {} };
     E.terr.push(T);
     const agres = 0.3 + 0.7 * rng();
     E.bandos[p.id] = {
-      id: p.id, nombre: p.nombre, dinero: CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
+      id: p.id, nombre: p.nombre, dinero: p.id === E.jugador ? E.dif.dinero : CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
       agres, defensa: 0.35 + 0.45 * rng(), despierta: 70 + (1 - agres) * 150 + rng() * 30,
       nivel: 1, rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
       autoM: false, autoI: true,
@@ -145,7 +152,7 @@ function ciudadesDe(E, b) { return E.inst.filter((x) => x.tipo === 'ciudad' && x
 function ingresoDe(E, b) {
   let s = 0;
   for (const x of E.inst) if (x.tipo === 'ciudad' && x.terr.dueno === b) s += CFG.ciudad.ingreso[x.nivel] * x.vida / x.vidaMax;
-  return s * (E.bandos[b].ia ? CFG.iaIngreso : 1);
+  return s * (E.bandos[b].ia ? E.dif.ia : 1);
 }
 
 const nivelDe = (E, b) => CFG.niveles[E.bandos[b].nivel];
@@ -287,7 +294,7 @@ function paso(E, dt) {
   for (const x of E.inst) {
     const B = E.bandos[x.terr.dueno];
     if (x.tipo === 'ciudad') {
-      B.dinero += C.ciudad.ingreso[x.nivel] * (x.vida / x.vidaMax) * dt * (B.ia ? C.iaIngreso : 1);
+      B.dinero += C.ciudad.ingreso[x.nivel] * (x.vida / x.vidaMax) * dt * (B.ia ? E.dif.ia : 1);
     } else {
       if (x.obra > 0) { x.obra -= dt; if (x.obra <= 0) { x.obra = 0; E.eventos.push({ tipo: 'listo', de: B.id, inst: x }); } }
       if (x.cool > 0) x.cool -= dt;
@@ -398,6 +405,11 @@ function pensar(E, B) {
       if (f === b || !F.vivo) continue;
       const r = B.rencor[f] || 0;
       if (r < 5 && E.t < B.despierta) continue;
+      if (f === E.jugador && r < 5) {          // al jugador se le da un respiro y no se le echan todos encima
+        if (E.t < E.dif.calma) continue;
+        let ya = 0; for (const o in E.bandos) if (o !== b && E.bandos[o].vivo && E.bandos[o].enemigo === f) ya++;
+        if (ya >= E.dif.atacantes) continue;
+      }
       const suyas = ciudadesDe(E, f);
       let dmin = 1e9, integ = 0;
       for (const s of suyas) { integ += s.vida / s.vidaMax; for (const c of mias) dmin = Math.min(dmin, distKm(c.lon, c.lat, s.lon, s.lat)); }

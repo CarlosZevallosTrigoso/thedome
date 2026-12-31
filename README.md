@@ -2,7 +2,7 @@
 
 Juego de estrategia en tiempo real para navegador. Eliges un país, construyes lanzadores y baterías interceptoras, y haces capitular a los demás a misilazos. Un solo `index.html`, sin dependencias ni conexión.
 
-Versión 0.2: acto 1, Sudamérica, con misil zonal (1200 km), mejora a continental (3200 km, tecla `U`) y un interceptor.
+Versión 0.3: acto 1, Sudamérica, con misil zonal (1200 km), mejora a continental (3200 km, tecla `U`) un interceptor y tres dificultades.
 
 ## Jugar
 
@@ -20,6 +20,7 @@ Abre `index.html`. Con `?semilla=123` la partida es reproducible.
 
     node herramientas/armar.mjs      # arma index.html
     node --test pruebas/*.test.mjs   # pruebas de la lógica
+    node herramientas/medir.mjs normal 20   # dificultad medida con un jugador simulado
 
 - `src/logica.js`: simulación sin DOM (economía, misiles, intercepción, capitulación, IA).
 - `src/interfaz.js`: canvas, entrada, panel y sonido.

@@ -36,6 +36,7 @@ button kbd, p kbd { font: inherit; color: var(--suave); border: 1px solid var(--
 #inicio, #fin { position: absolute; inset: 0; background: rgba(22, 23, 15, .86); display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
 #inicio[hidden], #fin[hidden] { display: none; }
 #inicio > div, #fin > div { max-width: 560px; } #inicio h1, #fin h1 { font-size: 28px; margin-bottom: 8px; } #inicio p, #fin p { margin: 0 0 14px; }
+#dif { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 #paises { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
 #paises button { text-align: left; padding: 7px 9px; } #paises button b { display: block; font-size: 13px; } #paises button span { color: var(--suave); font-size: 11px; display: block; }
 @media (max-width: 760px) { #marco { grid-template-columns: 1fr; grid-template-rows: 58% 42%; } #panel { border-left: 0; border-top: 1px solid var(--linea); } #paises { grid-template-columns: repeat(2, 1fr); } }
@@ -51,6 +52,7 @@ button kbd, p kbd { font: inherit; color: var(--suave); border: 1px solid var(--
       <div>
         <h1>irondome</h1>
         <p>Elige un país de Sudamérica. Tus ciudades dan dinero. Con él construyes lanzadores y baterías interceptoras, compras misiles y haces capitular a los vecinos. Un país que capitula pasa a ser tuyo, con sus ciudades y sus puntos de lanzamiento. Ganas cuando el continente entero es tuyo.</p>
+        <div id="dif"><span class="tenue">Dificultad</span><button data-d="facil" title="Los rivales ganan la mitad, te dejan en paz ocho minutos y solo uno te ataca a la vez">tranquila</button><button data-d="normal" title="Rivales al 70 %, cinco minutos de calma, un atacante a la vez">normal</button><button data-d="dificil" title="Rivales al 90 %, minuto y medio de calma, hasta tres atacantes">dura</button></div>
         <div id="paises"></div>
         <p class="tenue">Arrastra para mover el mapa, rueda o pellizco para acercar. Clic en una ciudad tuya para construir; clic en un blanco enemigo y <kbd>F</kbd> para lanzar, o clic derecho sobre el blanco.</p>
       </div>
@@ -58,7 +60,7 @@ button kbd, p kbd { font: inherit; color: var(--suave); border: 1px solid var(--
     <div id="fin" hidden><div><h1 id="finT"></h1><p id="finP"></p><button data-act="otra">Jugar de nuevo</button></div></div>
   </div>
   <aside id="panel">
-    <h1 id="titulo" title="Recargar">iron<i>dome</i> <span class="tenue v">v0.2 · acto 1</span></h1>
+    <h1 id="titulo" title="Recargar">iron<i>dome</i> <span class="tenue v">v0.3 · acto 1</span></h1>
     <div id="cab"></div>
     <div id="tiempo">
       <button data-act="vel" data-v="0" title="Espacio">‖</button><button data-act="vel" data-v="1" title="1">1×</button><button data-act="vel" data-v="2" title="2">2×</button><button data-act="vel" data-v="4" title="3">4×</button><button data-act="mudo" id="mudo" title="Sonido">♪</button>
@@ -92,7 +94,13 @@ const CFG = {
   reparar: 0.4,            // vida por segundo, tras 8 s sin recibir golpes
   capitula: 0.4,           // integridad bajo la cual un país se rinde
   dineroInicial: 260,
-  iaIngreso: 0.85,
+  // ia: factor de ingreso de los países rivales. calma: segundos en que nadie ataca al jugador sin provocación.
+  // atacantes: cuántos rivales pueden tenerlo de enemigo a la vez sin que él los haya golpeado. dinero: con cuánto empieza.
+  dificultad: {
+    facil: { ia: 0.5, calma: 480, atacantes: 1, dinero: 500 },
+    normal: { ia: 0.7, calma: 300, atacantes: 1, dinero: 380 },
+    dificil: { ia: 0.9, calma: 90, atacantes: 3, dinero: 260 },
+  },
   puntos: { ciudad: 1, bateria: 2, lanzador: 3, destruir: 20, diana: 10, intercepcion: 8, conquista: 150 },
 };
 
@@ -158,13 +166,14 @@ function crear(datos, op) {
     t: 0, rng, cfg: CFG, semilla: op.semilla, jugador: op.jugador || null,
     terr: [], bandos: {}, inst: [], misiles: [], inter: [], eventos: [],
     fin: null, sig: 1, reloj: 0,
+    dif: CFG.dificultad[op.dificultad] || CFG.dificultad.normal,
   };
   for (const p of datos.paises) {
     const T = { id: p.id, nombre: p.nombre, dueno: p.id, origen: p.id, anillos: p.anillos, ciudades: [], ocupado: 0, danoPor: {} };
     E.terr.push(T);
     const agres = 0.3 + 0.7 * rng();
     E.bandos[p.id] = {
-      id: p.id, nombre: p.nombre, dinero: CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
+      id: p.id, nombre: p.nombre, dinero: p.id === E.jugador ? E.dif.dinero : CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
       agres, defensa: 0.35 + 0.45 * rng(), despierta: 70 + (1 - agres) * 150 + rng() * 30,
       nivel: 1, rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
       autoM: false, autoI: true,
@@ -222,7 +231,7 @@ function ciudadesDe(E, b) { return E.inst.filter((x) => x.tipo === 'ciudad' && x
 function ingresoDe(E, b) {
   let s = 0;
   for (const x of E.inst) if (x.tipo === 'ciudad' && x.terr.dueno === b) s += CFG.ciudad.ingreso[x.nivel] * x.vida / x.vidaMax;
-  return s * (E.bandos[b].ia ? CFG.iaIngreso : 1);
+  return s * (E.bandos[b].ia ? E.dif.ia : 1);
 }
 
 const nivelDe = (E, b) => CFG.niveles[E.bandos[b].nivel];
@@ -364,7 +373,7 @@ function paso(E, dt) {
   for (const x of E.inst) {
     const B = E.bandos[x.terr.dueno];
     if (x.tipo === 'ciudad') {
-      B.dinero += C.ciudad.ingreso[x.nivel] * (x.vida / x.vidaMax) * dt * (B.ia ? C.iaIngreso : 1);
+      B.dinero += C.ciudad.ingreso[x.nivel] * (x.vida / x.vidaMax) * dt * (B.ia ? E.dif.ia : 1);
     } else {
       if (x.obra > 0) { x.obra -= dt; if (x.obra <= 0) { x.obra = 0; E.eventos.push({ tipo: 'listo', de: B.id, inst: x }); } }
       if (x.cool > 0) x.cool -= dt;
@@ -475,6 +484,11 @@ function pensar(E, B) {
       if (f === b || !F.vivo) continue;
       const r = B.rencor[f] || 0;
       if (r < 5 && E.t < B.despierta) continue;
+      if (f === E.jugador && r < 5) {          // al jugador se le da un respiro y no se le echan todos encima
+        if (E.t < E.dif.calma) continue;
+        let ya = 0; for (const o in E.bandos) if (o !== b && E.bandos[o].vivo && E.bandos[o].enemigo === f) ya++;
+        if (ya >= E.dif.atacantes) continue;
+      }
       const suyas = ciudadesDe(E, f);
       let dmin = 1e9, integ = 0;
       for (const s of suyas) { integ += s.vida / s.vidaMax; for (const c of mias) dmin = Math.min(dmin, distKm(c.lon, c.lat, s.lon, s.lat)); }
@@ -558,6 +572,8 @@ if (typeof module !== 'undefined') module.exports = IRONDOME;
   const LON0 = -58, LAT0 = -21.5, KX = 111.32 * Math.cos(15 * RAD), KY = 111.32;
   const proy = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY];
 
+  let dif = 'facil';
+  try { const d = localStorage.getItem('irondome.dificultad'); if (C.dificultad[d]) dif = d; } catch (e) { /* sin almacenamiento */ }
   let E = null, yo = null, sel = null, sobre = null, vel = 1, mudo = false;
   let W = 0, H = 0, dpr = 1, k0 = 0.1;
   const cam = { x: 0, y: 0, k: 0.1 };
@@ -991,11 +1007,14 @@ if (typeof module !== 'undefined') module.exports = IRONDOME;
       const ing = p.ciudades.reduce((s, c) => s + C.ciudad.ingreso[c[3]], 0);
       return `<button data-pais="${p.id}"><b style="color:${COLOR[p.id]}">${p.nombre}</b><span>${p.ciudades.length} ${p.ciudades.length === 1 ? 'ciudad' : 'ciudades'} · +${ing}/s</span><span>${etiqueta(ing)}</span></button>`;
     }).join('');
+    const pintar = () => { for (const b of document.querySelectorAll('#dif button')) b.classList.toggle('on', b.dataset.d === dif); };
+    $('dif').addEventListener('click', (e) => { const b = e.target.closest('button[data-d]'); if (!b) return; dif = b.dataset.d; try { localStorage.setItem('irondome.dificultad', dif); } catch (x) { /* da igual */ } pintar(); });
+    pintar();
     $('paises').addEventListener('click', (e) => { const b = e.target.closest('button[data-pais]'); if (b) empezar(b.dataset.pais); });
   }
   function empezar(id) {
     yo = id; sel = null; fx.length = 0; parte.length = 0;
-    E = J.crear(DATOS, { semilla, jugador: id });
+    E = J.crear(DATOS, { semilla, jugador: id, dificultad: dif });
     $('inicio').hidden = true;
     const cap = E.terr.find((T) => T.id === id).ciudades[0], p = proy(cap.lon, cap.lat);
     cam.k = k0 * 1.9; cam.x = p[0]; cam.y = p[1];
@@ -1006,7 +1025,7 @@ if (typeof module !== 'undefined') module.exports = IRONDOME;
   function fin() {
     const B = E.bandos[yo], s = B.stats;
     $('finT').textContent = E.fin === 'victoria' ? 'El continente es tuyo' : 'Has capitulado';
-    $('finP').innerHTML = `Puntos <b>${dinero(B.puntos)}</b> en ${Math.floor(E.t / 60)} min ${Math.floor(E.t % 60)} s.<br>Misiles lanzados ${s.lanzados}, con efecto ${s.impactos}. Intercepciones ${s.intercepciones}. Países conquistados ${s.conquistas}.<br><span class="tenue">Semilla ${semilla}</span>`;
+    $('finP').innerHTML = `Puntos <b>${dinero(B.puntos)}</b> en ${Math.floor(E.t / 60)} min ${Math.floor(E.t % 60)} s.<br>Misiles lanzados ${s.lanzados}, con efecto ${s.impactos}. Intercepciones ${s.intercepciones}. Países conquistados ${s.conquistas}.<br><span class="tenue">Dificultad ${{ facil: 'tranquila', normal: 'normal', dificil: 'dura' }[dif]} · semilla ${semilla}</span>`;
     $('fin').hidden = false;
   }
 
