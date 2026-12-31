@@ -772,7 +772,7 @@ function ejercitos(E, B, mias, enemigas) {
   const mal = guarnecer(E, B, mias, 25, true);
   // reclutar donde haga falta: cerca de lo que se subleva o del enemigo
   const total = mias.reduce((s, c) => s + c.tropas, 0), foco = mal || enemigas[0];
-  if ((mal || B.enemigo) && total < 2 + Math.round(mias.length * (0.3 + 0.5 * B.agres)) && B.dinero >= costo(E, b, 'tropa') + (mal ? 0 : 110)) {
+  if (foco && total < 2 + Math.round(mias.length * (0.3 + 0.5 * B.agres)) && B.dinero >= costo(E, b, 'tropa') + (mal ? 0 : 110)) {
     const c = mias.filter((x) => !ocupada(x) && x.vida >= 40 && x.tropas < 4).sort((p, q) => km(p, foco) - km(q, foco))[0];
     if (c) reclutar(E, b, c);
   }

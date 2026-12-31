@@ -708,6 +708,7 @@
 
   let antes = 0, acum = 0, tPanel = 0, cuadros = 0, tFps = 0, fps = 0;
   function cuadro(ahora) {
+    requestAnimationFrame(cuadro);      // al principio: un fallo en un cuadro no detiene el juego
     const real = Math.min(0.1, (ahora - antes) / 1000 || 0); antes = ahora;
     if (E && yo && !E.fin) {
       acum += real * vel;
@@ -719,7 +720,6 @@
     tPanel += real; if (tPanel > 0.25) { tPanel = 0; panel(); }
     cuadros++; tFps += real;
     if (tFps >= 1) { fps = cuadros / tFps; cuadros = 0; tFps = 0; if (E) $('rend').textContent = `${fps.toFixed(0)} c/s · ${E.misiles.length} misiles · ${E.inst.length} instalaciones`; }
-    requestAnimationFrame(cuadro);
   }
 
   window.addEventListener('resize', ajustar);

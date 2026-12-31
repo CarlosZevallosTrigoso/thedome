@@ -218,3 +218,10 @@ test('guarnición automática: la región ocupada recibe un ejército sin pedirl
   correr(E, 60);
   assert.equal(c.dueno, 'ARG'); assert.ok(c.tropas >= 1);
 });
+
+test('la IA no falla si su enemigo se quedó sin ciudades de golpe', () => {
+  const E = J.crear(DATOS, { semilla: 4 }), B = E.bandos.CHL;
+  for (const c of pais(E, 'BOL').ciudades) c.dueno = 'PER';
+  Object.assign(B, { enemigo: 'BOL', revisa: 1e9, dinero: 5000, despierta: 0 });
+  correr(E, 5);
+});
