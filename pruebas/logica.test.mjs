@@ -25,7 +25,7 @@ test('geodesia: distancias y destino coherentes', () => {
 test('todo país alcanza a algún vecino con el misil zonal', () => {
   const E = J.crear(DATOS, { semilla: 1 });
   for (const T of E.terr) {
-    const ok = E.inst.some((x) => x.tipo === 'ciudad' && x.terr !== T && T.ciudades.some((c) => J.distKm(c.lon, c.lat, x.lon, x.lat) < J.CFG.misil.alcance - 60));
+    const ok = E.inst.some((x) => x.tipo === 'ciudad' && x.terr !== T && T.ciudades.some((c) => J.distKm(c.lon, c.lat, x.lon, x.lat) < J.CFG.niveles[1].alcance - 60));
     assert.ok(ok, T.nombre);
   }
 });
@@ -110,4 +110,76 @@ test('sin su capital, las demás ciudades de un país se rinden antes', () => {
   P.ciudades[0].dueno = 'CHL';
   assert.equal(J.umbral(otra), J.CFG.caeSinCapital);
   assert.equal(J.dueno(otra.terr.ciudades[0].lan), 'CHL');
+});
+
+const paz = (E) => { for (const id in E.bandos) E.bandos[id].despierta = 1e9; };
+const pais = (E, id) => E.terr.find((t) => t.id === id);
+
+test('región ocupada: rinde la mitad, se subleva sin ejército y no con él', () => {
+  const E = J.crear(DATOS, { semilla: 4, jugador: 'ARG' }); paz(E);
+  const [cap, a, b] = pais(E, 'URY').ciudades;
+  E.dif = { ...E.dif, ia: 0 };
+  for (const c of [a, b]) c.danoPor = { ARG: 100 }, c.vida = 5;
+  correr(E, 0.6);
+  assert.equal(a.dueno, 'ARG'); assert.ok(J.ocupada(a));
+  a.vida = 100;
+  assert.equal(J.ingresoCiudad(E, a), J.CFG.ciudad.ingreso[a.nivel] / 2);
+  assert.match(J.reclutar(E, 'ARG', a), /apoyan/);
+  b.tropas = 1;
+  correr(E, E.resiste * 2 + 2);
+  assert.equal(a.dueno, 'URY', 'sin ejército se subleva'); assert.equal(b.dueno, 'ARG', 'con ejército resiste');
+  assert.equal(cap.dueno, 'URY');
+});
+
+test('país completo: rinde entero, da su ventaja y se pierde al perder una región', () => {
+  const E = J.crear(DATOS, { semilla: 4, jugador: 'ARG' }); paz(E);
+  assert.equal(J.costo(E, 'ARG', 'tropa'), Math.round(J.CFG.tropa.costo * 0.75));
+  const antes = J.costo(E, 'ARG', 'traslado');
+  for (const c of pais(E, 'URY').ciudades) { c.vida = 5; c.danoPor = { ARG: 100 }; }
+  correr(E, 0.6);
+  assert.equal(pais(E, 'URY').completo, 'ARG');
+  assert.ok(J.costo(E, 'ARG', 'traslado') < antes);
+  const c = pais(E, 'ARG').ciudades[3]; c.vida = 1; c.danoPor = { CHL: 100 };
+  correr(E, 0.6);
+  assert.equal(pais(E, 'ARG').completo, null);
+  assert.equal(J.costo(E, 'ARG', 'tropa'), J.CFG.tropa.costo);
+});
+
+test('ejércitos: refuerzan, asaltan lo debilitado y fracasan contra lo entero', () => {
+  const E = J.crear(DATOS, { semilla: 4, jugador: 'ARG' }); paz(E);
+  const A = pais(E, 'ARG').ciudades, mvd = pais(E, 'URY').ciudades[0];
+  A[0].tropas = 5;
+  assert.equal(J.marchar(E, 'ARG', A[0], pais(E, 'COL').ciudades[0], 1), 'demasiado lejos para marchar');
+  assert.equal(J.marchar(E, 'ARG', A[0], mvd, 2), '');
+  assert.equal(A[0].tropas, 3); correr(E, 30);
+  assert.equal(mvd.dueno, 'URY', 'dos ejércitos no toman una capital intacta');
+  mvd.vida = 31; mvd.tropas = 0;
+  assert.equal(J.marchar(E, 'ARG', A[0], mvd, 99), ''); correr(E, 20);
+  assert.equal(mvd.dueno, 'ARG'); assert.ok(mvd.tropas >= 1);
+});
+
+test('traslado: la instalación conserva su carga y no se duplica', () => {
+  const E = J.crear(DATOS, { semilla: 4, jugador: 'PER' }); paz(E);
+  const P = pais(E, 'PER').ciudades, x = P[0].lan, mias = () => E.inst.filter((y) => J.dueno(y) === 'PER').length, n = mias();
+  x.stock = 5; E.bandos.PER.autoM = false;
+  assert.equal(J.trasladar(E, 'PER', x, P[1]), '');
+  assert.equal(mias(), n - 1); assert.equal(P[0].lan, null);
+  assert.equal(J.construir(E, 'PER', P[1], 'lanzador'), 'ya hay uno en camino');
+  correr(E, 60);
+  assert.equal(P[1].lan, x); assert.equal(x.stock, 5); assert.equal(mias(), n); assert.equal(E.viajes.length, 0);
+});
+
+test('tipos de misil y ramas cambian lo que sale del lanzador', () => {
+  const E = J.crear(DATOS, { semilla: 4, jugador: 'PER' }); paz(E);
+  const B = E.bandos.PER, lan = pais(E, 'PER').ciudades[0].lan, obj = pais(E, 'ECU').ciudades[2];
+  const tiro = (t) => { lan.stock = 1; lan.cool = 0; E.misiles = []; assert.equal(J.lanzar(E, 'PER', lan, obj, t), ''); return E.misiles; };
+  B.dinero = 5000;
+  assert.equal(tiro('senuelo').length, 3);
+  const base = tiro('estandar')[0], pes = tiro('pesado')[0];
+  assert.ok(pes.dano > base.dano && pes.T > base.T);
+  assert.equal(J.mejorarRama(E, 'PER', 'poder'), ''); assert.equal(J.mejorarRama(E, 'PER', 'velocidad'), '');
+  const m = tiro('estandar')[0];
+  assert.ok(m.dano > base.dano && m.T < base.T);
+  B.dinero = 0; lan.stock = 1; lan.cool = 0;
+  assert.equal(J.lanzar(E, 'PER', lan, obj, 'pesado'), 'falta dinero'); assert.equal(lan.stock, 1);
 });
