@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const J = require('../src/logica.js');
-const DATOS = require('../src/datos.js');
+const MAPAS = require('../src/datos.js'), DATOS = MAPAS.sur;
 
 const correr = (E, seg, dt = 1 / 30) => { for (let i = 0; i < seg / dt && !E.fin; i++) { J.paso(E, dt); E.eventos.length = 0; } };
 const sano = (E) => {
@@ -182,4 +182,25 @@ test('tipos de misil y ramas cambian lo que sale del lanzador', () => {
   assert.ok(m.dano > base.dano && m.T < base.T);
   B.dinero = 0; lan.stock = 1; lan.cool = 0;
   assert.equal(J.lanzar(E, 'PER', lan, obj, 'pesado'), 'falta dinero'); assert.equal(lan.stock, 1);
+});
+
+test('cada mapa: países con ventaja propia, vecino a tiro y partida sana', () => {
+  for (const k in MAPAS) {
+    const E = J.crear(MAPAS[k], { semilla: 2 });
+    for (const T of E.terr) {
+      assert.ok(J.CFG.bonos[T.id], 'ventaja de ' + T.nombre);
+      assert.ok(T.ciudades.length >= 2, 'ciudades de ' + T.nombre);
+      assert.ok(E.inst.some((x) => x.tipo === 'ciudad' && x.terr !== T && T.ciudades.some((c) => J.distKm(c.lon, c.lat, x.lon, x.lat) < J.CFG.niveles[1].alcance - 60)), T.nombre + ' sin vecino a tiro');
+    }
+    correr(E, 420); sano(E);
+  }
+});
+
+test('el intercontinental solo existe en el mapa grande', () => {
+  for (const [k, max] of [['sur', 2], ['america', 3]]) {
+    const E = J.crear(MAPAS[k], { semilla: 2, jugador: 'PER' });
+    E.bandos.PER.dinero = 9999;
+    while (J.mejorar(E, 'PER') === '');
+    assert.equal(E.bandos.PER.nivel, max);
+  }
 });
