@@ -16,6 +16,10 @@
   let dif = 'facil';
   try { const d = localStorage.getItem('irondome.dificultad'); if (C.dificultad[d]) dif = d; } catch (e) { /* sin almacenamiento */ }
   let E = null, yo = null, sel = null, sobre = null, vel = 1, mudo = false;
+  let orden = null;            // orden a medio dar: { que: 'marcha', c, n } o { que: 'traslado', x }; el próximo clic elige destino
+  const TIPOS = Object.keys(C.tipos), DETALLE = {
+    estandar: 'Equilibrado.', senuelo: 'Tres blancos por misil. Casi sin daño: gastan los interceptores del otro.',
+    preciso: 'Cae casi donde apuntas. Para baterías y lanzadores.', pesado: 'Mucho daño, lento y fácil de interceptar. Para ciudades sin escudo.' };
   let W = 0, H = 0, dpr = 1, k0 = 0.1;
   const cam = { x: 0, y: 0, k: 0.1 };
   const fx = [], parte = [];
@@ -145,7 +149,7 @@
         if (mio) son('lanzamiento');
         else if (contraMi && E.t - (alertas[e.de] || -99) > 12) { alertas[e.de] = E.t; anotar(E.bandos[e.de].nombre + ' te lanza misiles', 'a'); son('alerta'); }
       } else if (e.tipo === 'impacto') {
-        fx.push({ tipo: 'exp', lon: e.lon, lat: e.lat, t: 0, dur: 0.9, c: color(e.de) });
+        fx.push({ tipo: 'exp', lon: e.lon, lat: e.lat, t: 0, dur: 0.9, c: color(e.de), r: e.radio });
         if (mio && e.puntos > 0) fx.push({ tipo: 'txt', lon: e.lon, lat: e.lat, t: 0, dur: 1.4, s: (e.diana ? 'diana +' : '+') + e.puntos });
         if (mio || contraMi) son('impacto', e.dano > 0 ? 1 : 0.4);
       } else if (e.tipo === 'intercepcion' || e.tipo === 'fallo') {
@@ -153,6 +157,13 @@
         if (e.tipo === 'intercepcion' && (mio || contraMi)) son('intercepcion');
       } else if (e.tipo === 'mejora') { anotar(mio ? 'Ya tienes el misil ' + C.niveles[e.nivel].nombre + '.' : E.bandos[e.de].nombre + ' estrena el misil ' + C.niveles[e.nivel].nombre, mio ? 'b' : 'a'); if (mio) son('capitula', 0.6);
       } else if (e.tipo === 'listo' && mio) anotar(e.inst.nombre + ', en servicio', 'b');
+      else if (e.tipo === 'rama' && mio) { anotar(C.ramas[e.rama].nombre + ' sube a nivel ' + e.nivel, 'b'); son('capitula', 0.5); }
+      else if (e.tipo === 'marcha' && contraMi && !mio) { anotar(E.bandos[e.de].nombre + ' marcha sobre ' + e.hacia.nombre + ' con ' + e.n, 'a'); son('alerta'); }
+      else if (e.tipo === 'asalto' && !e.ok && (mio || contraMi)) anotar(mio ? 'Asalto rechazado en ' + e.ciudad.nombre : e.ciudad.nombre + ' rechaza el asalto', mio ? 'a' : 'b');
+      else if (e.tipo === 'inquietud' && mio) { anotar(e.ciudad.nombre + ' está por sublevarse: manda un ejército', 'a'); son('alerta'); }
+      else if (e.tipo === 'revuelta') { if (mio || contraMi) { anotar(e.ciudad.nombre + ' se subleva y vuelve a ' + E.bandos[e.de].nombre, mio ? 'b' : 'a'); son('alerta'); } }
+      else if (e.tipo === 'completo') { anotar(e.terr.nombre + ' completo' + (mio ? ': ' + C.bonos[e.terr.id].texto : ', de ' + E.bandos[e.de].nombre), mio ? 'b' : ''); if (mio) son('capitula'); }
+      else if (e.tipo === 'incompleto' && mio) anotar(e.terr.nombre + ' ya no está completo: pierdes su ventaja', 'a');
       else if (e.tipo === 'destruido') {
         if (contraMi) { anotar('Perdiste: ' + e.inst.nombre, 'a'); if (sel === e.inst) sel = null; }
         else if (mio) anotar('Destruido: ' + e.inst.nombre, 'b');
@@ -182,6 +193,22 @@
     g.strokeStyle = estilo; g.lineWidth = ancho; g.setLineDash(guion || []); g.stroke(); g.setLineDash([]);
   }
 
+  const tramas = {};
+  function rayas(col) {
+    if (tramas[col]) return tramas[col];
+    const n = 7 * dpr, o = document.createElement('canvas'); o.width = o.height = n;
+    const h = o.getContext('2d'); h.strokeStyle = alfa(col, 0.45); h.lineWidth = 1.2 * dpr;
+    h.beginPath(); for (let k = -1; k < 2; k++) { h.moveTo(k * n - 1, n + 1); h.lineTo(k * n + n + 1, -1); } h.stroke();
+    return (tramas[col] = g.createPattern(o, 'repeat'));
+  }
+
+  // Ciudades a las que puede ir la orden en curso.
+  function destinos() {
+    if (!orden) return [];
+    const o = orden.que === 'marcha' ? orden.c : orden.x.ciudad, sitio = orden.que === 'traslado' && (orden.x.tipo === 'lanzador' ? 'lan' : 'bat');
+    return E.inst.filter((c) => c.tipo === 'ciudad' && c !== o && (sitio ? c.dueno === yo && !c[sitio] && c.vida > 0 : J.distKm(o.lon, o.lat, c.lon, c.lat) <= C.tropa.alcance));
+  }
+
   function dibujar(dt) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#16170f'; g.fillRect(0, 0, W, H);
@@ -194,12 +221,15 @@
     g.fillStyle = '#1f2018'; g.strokeStyle = '#2e2f25'; g.fill(tierra); g.stroke(tierra);
     for (const T of E.terr) {
       // cada región se pinta con el color de quien tiene su ciudad, recortada al contorno del país
+      // país completo: un solo bloque, sin líneas internas y con borde grueso. Región ocupada: a rayas.
       g.save(); g.clip(formas[T.id]);
       T.ciudades.forEach((c, k) => {
         const col = color(c.dueno), z = celdas[T.id][k];
         g.fillStyle = alfa(col, (c.dueno === yo ? 0.34 : 0.19) * (0.4 + 0.6 * c.vida / c.vidaMax)); g.fill(z);
-        g.strokeStyle = alfa(col, c.dueno === yo ? 0.8 : 0.4); g.lineWidth = 1.3 / cam.k; g.stroke(z);
+        if (J.ocupada(c)) { const t = rayas(col); t.setTransform(new DOMMatrix().scale(1 / cam.k / dpr)); g.fillStyle = t; g.fill(z); }
+        if (!T.completo) { g.strokeStyle = alfa(col, c.dueno === yo ? 0.8 : 0.4); g.lineWidth = 1.3 / cam.k; g.stroke(z); }
       });
+      if (T.completo) { g.strokeStyle = alfa(color(T.completo), T.completo === yo ? 0.9 : 0.5); g.lineWidth = 5 / cam.k; g.stroke(formas[T.id]); }
       g.restore();
       g.strokeStyle = alfa(TINTA, 0.42); g.lineWidth = 1 / cam.k; g.stroke(formas[T.id]);
     }
@@ -209,7 +239,7 @@
     for (const x of E.inst) {
       if (x.obra > 0) continue;
       const propio = J.dueno(x) === yo;
-      if (x.tipo === 'bateria') anillo(x, C.interceptor.alcance, alfa(color(J.dueno(x)), x.stock > 0 ? (propio ? 0.4 : 0.26) : 0.1), 1, [3, 4]);
+      if (x.tipo === 'bateria') anillo(x, J.alcanceBat(E, J.dueno(x)), alfa(color(J.dueno(x)), x.stock > 0 ? (propio ? 0.4 : 0.26) : 0.1), 1, [3, 4]);
       else if (x.tipo === 'lanzador' && propio) anillo(x, J.alcanceDe(E, yo), alfa(YO, x === sel ? 0.7 : 0.13), 1);
     }
     if (sel && sel.tipo === 'ciudad' && J.dueno(sel) === yo && !sel.lan) anillo(sel, J.alcanceDe(E, yo), alfa(YO, 0.35), 1, [2, 5]);
@@ -226,6 +256,23 @@
       for (const c of bases(sel)) { const p = pant(c.lon, c.lat); g.strokeStyle = alfa(YO, 0.9); g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.arc(p[0], p[1], tam(c) + 8, 0, 6.2832); g.stroke(); g.setLineDash([]); }
     }
 
+    // destinos de la orden en curso
+    if (orden) {
+      const o = orden.que === 'marcha' ? orden.c : orden.x.ciudad;
+      if (orden.que === 'marcha') anillo(o, C.tropa.alcance, alfa(TINTA, 0.45), 1, [6, 5]);
+      for (const c of destinos()) { const p = pant(c.lon, c.lat); g.strokeStyle = alfa(c.dueno === yo ? YO : '#b06a36', 0.95); g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.arc(p[0], p[1], tam(c) + 8, 0, 6.2832); g.stroke(); g.setLineDash([]); }
+    }
+    // ejércitos en marcha y traslados
+    for (const v of E.viajes) {
+      const p = pant(v.lon, v.lat), q = pant(v.hacia.lon, v.hacia.lat), c = color(v.de);
+      if (v.de === yo || v.contra === yo) { g.strokeStyle = alfa(c, 0.6); g.lineWidth = 1.2; g.setLineDash([2, 4]); g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); g.setLineDash([]); }
+      g.fillStyle = c; g.strokeStyle = '#16170f'; g.lineWidth = 1.5;
+      if (v.n) {
+        g.beginPath(); g.rect(p[0] - 6, p[1] - 4.5, 12, 9); g.stroke(); g.fill();
+        g.fillStyle = '#16170f'; g.font = 'bold 9px ui-monospace, Menlo, Consolas, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(v.n), p[0], p[1] + 0.5); g.textAlign = 'left';
+      } else { figura(v.inst, p, 4); g.stroke(); g.fill(); }
+    }
+
     // misiles e interceptores
     g.lineCap = 'round';
     for (const m of E.misiles) {
@@ -233,7 +280,7 @@
       const a = pant(m.lo0, m.la0), p = pant(m.lon, m.lat), c = color(m.de);
       const gr = g.createLinearGradient(a[0], a[1], p[0], p[1]); gr.addColorStop(0, alfa(c, 0)); gr.addColorStop(1, alfa(c, 0.75));
       g.strokeStyle = gr; g.lineWidth = 1.3; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(p[0], p[1]); g.stroke();
-      g.fillStyle = TINTA; g.beginPath(); g.arc(p[0], p[1], 2, 0, 6.2832); g.fill();
+      g.fillStyle = TINTA; g.beginPath(); g.arc(p[0], p[1], m.tipo === 'pesado' ? 3.4 : m.tipo === 'senuelo' ? 1.2 : 2, 0, 6.2832); g.fill();
       if (m.contra === yo || m.de === yo) { const d = pant(m.lo1, m.la1); g.strokeStyle = alfa(c, 0.5); g.lineWidth = 1; g.beginPath(); g.moveTo(d[0] - 3, d[1] - 3); g.lineTo(d[0] + 3, d[1] + 3); g.moveTo(d[0] + 3, d[1] - 3); g.lineTo(d[0] - 3, d[1] + 3); g.stroke(); }
     }
     for (const i of E.inter) {
@@ -260,6 +307,11 @@
       if (x.tipo === 'ciudad' && x.capital) { g.beginPath(); g.arc(p[0], p[1], r + 2.5, 0, 6.2832); g.strokeStyle = alfa(c, 0.8); g.lineWidth = 1; g.stroke(); }
       if (x.tipo === 'ciudad' && x.vida <= 0) { g.strokeStyle = TINTA; g.lineWidth = 1; g.beginPath(); g.moveTo(p[0] - r, p[1] - r); g.lineTo(p[0] + r, p[1] + r); g.moveTo(p[0] + r, p[1] - r); g.lineTo(p[0] - r, p[1] + r); g.stroke(); }
       if (v < 1 && x.vida > 0) { g.fillStyle = '#34352a'; g.fillRect(p[0] - 7, p[1] + r + 3, 14, 2); g.fillStyle = v > 0.5 ? c : '#c2552d'; g.fillRect(p[0] - 7, p[1] + r + 3, 14 * v, 2); }
+      if (x.tipo === 'ciudad') {
+        // guarnición: un cuadrito por ejército; resistencia: arco naranja que se cierra al sublevarse
+        for (let i = 0; i < x.tropas; i++) { g.fillStyle = c; g.strokeStyle = '#16170f'; g.lineWidth = 1; g.beginPath(); g.rect(p[0] - x.tropas * 2.5 + i * 5, p[1] - r - 8, 4, 4); g.stroke(); g.fill(); }
+        if (x.resist > 5) { g.strokeStyle = '#d9772f'; g.lineWidth = 2; g.beginPath(); g.arc(p[0], p[1], r + 4, -1.5708, -1.5708 + 6.2832 * x.resist / 100); g.stroke(); }
+      }
       if (x === sel || x === sobre) { g.strokeStyle = TINTA; g.lineWidth = 1; g.beginPath(); g.arc(p[0], p[1], r + 5.5, 0, 6.2832); g.stroke(); }
       if (x.tipo === 'ciudad' ? (cerca || x === sel || x === sobre) : (cerca && x.obra <= 0)) {
         g.fillStyle = alfa(TINTA, x.tipo === 'ciudad' ? 0.85 : 0.6);
@@ -285,7 +337,7 @@
       if (u >= 1) { fx.splice(i, 1); continue; }
       const p = pant(f.lon, f.lat);
       if (f.tipo === 'exp') {
-        const r = C.misil.radio * cam.k;
+        const r = (f.r || 45) * cam.k;
         g.fillStyle = alfa(TINTA, 0.55 * (1 - u) ** 2); g.beginPath(); g.arc(p[0], p[1], Math.max(3, r * 0.5), 0, 6.2832); g.fill();
         g.strokeStyle = alfa(f.c, 1 - u); g.lineWidth = 1.5; g.beginPath(); g.arc(p[0], p[1], Math.max(4, r) * (0.3 + 0.7 * u), 0, 6.2832); g.stroke();
       } else if (f.tipo === 'int') {
@@ -304,8 +356,18 @@
   const boton = (act, texto, der, extra, apagado) => `<button data-act="${act}" ${extra || ''} class="${apagado ? 'no' : ''}"><span>${texto}</span><span>${der || ''}</span></button>`;
   const barra = (v, c) => `<div class="barra"><i style="width:${Math.max(0, Math.min(1, v)) * 100}%;background:${c || YO}"></i></div>`;
 
+  // Mejor ciudad mía desde la que asaltar `obj`: la de más ejércitos a distancia de marcha.
+  function asaltantes(obj) {
+    return E.inst.filter((c) => c.tipo === 'ciudad' && c.dueno === yo && c.tropas > 0 && J.distKm(c.lon, c.lat, obj.lon, obj.lat) <= C.tropa.alcance).sort((p, q) => q.tropas - p.tropas)[0];
+  }
+  const pronostico = (n, def) => { const p = (1.2 * n - def) / (0.4 * n); return p <= 0 ? 'imposible' : p >= 1 ? 'seguro' : Math.max(1, Math.round(p * 100)) + ' %'; };
+  // Escribe solo si cambió, para no rehacer botones cuatro veces por segundo.
+  const previo = {};
+  function pon(id, h) { if (previo[id] !== h) { previo[id] = h; $(id).innerHTML = h; } }
+
   function panel() {
     if (!E || !yo) return;
+    if (orden && (orden.que === 'marcha' ? orden.c.dueno !== yo || !orden.c.tropas : J.dueno(orden.x) !== yo || !E.inst.includes(orden.x))) orden = null;
     const B = E.bandos[yo];
     const mm = Math.floor(E.t / 60), ss = Math.floor(E.t % 60);
     $('cab').innerHTML = `<div class="fila grande"><span>dinero</span><b>${dinero(B.dinero)}</b></div>
@@ -321,30 +383,45 @@
     if (x) {
       const d = J.dueno(x), propio = d === yo, v = x.vida / x.vidaMax;
       h = `<b style="color:${color(d)}">${x.nombre}</b><span class="tenue">${x.terr.nombre}${d !== x.terr.id ? ', en manos de ' + E.bandos[d].nombre : ''}</span>${barra(v, v > 0.5 ? color(d) : '#c2552d')}`;
-      if (x.tipo === 'ciudad') h += `<div class="fila"><span class="tenue">${x.capital ? 'capital' : 'ciudad'} nivel ${x.nivel}</span><b>+${(C.ciudad.ingreso[x.nivel] * v).toFixed(1)}/s</b></div><div class="fila"><span class="tenue">${x.ocupado ? 'recién tomada, no puede caer aún' : 'se rinde bajo'}</span><b>${x.ocupado ? '' : J.umbral(x) + ' %'}</b></div>`;
+      if (x.tipo === 'ciudad') h += `<div class="fila"><span class="tenue">${x.capital ? 'capital' : 'ciudad'} nivel ${x.nivel}</span><b>+${J.ingresoCiudad(E, x).toFixed(1)}/s</b></div><div class="fila"><span class="tenue">${x.ocupado ? 'recién tomada, no puede caer aún' : 'se rinde bajo'}</span><b>${x.ocupado ? '' : J.umbral(x) + ' %'}</b></div>`;
+      if (x.tipo === 'ciudad') {
+        const T = x.terr, tiene = T.ciudades.filter((c) => c.dueno === d).length, n = T.ciudades.length;
+        h += `<div class="fila"><span class="tenue">ejércitos</span><b>${x.tropas}/${C.tropa.max}</b></div>`;
+        if (J.ocupada(x)) h += `<div class="fila"><span class="tenue">región ocupada (${tiene} de ${n})</span><b>rinde 50 %</b></div>` + (!E.bandos[T.id].vivo ? '' : x.tropas ? '<span class="tenue">El ejército contiene la resistencia.</span>' : `<div class="fila"><span class="h">resistencia</span><b>${Math.round(x.resist)} %</b></div>`);
+        h += `<span class="tenue">${T.completo === d ? 'País completo' : 'Completar ' + T.nombre + ' da'}: ${C.bonos[T.id].texto}.</span>`;
+      }
       else h += `<div class="fila"><span class="tenue">${x.obra > 0 ? 'en obra, ' + Math.ceil(x.obra) + ' s' : x.tipo === 'lanzador' ? 'misiles' : 'interceptores'}</span><b>${x.obra > 0 ? '' : x.stock + '/' + x.cap}</b></div>`;
       if (propio && x.tipo === 'ciudad') {
-        h += x.lan ? '' : boton('obra', 'Lanzador <kbd>L</kbd>', C.lanzador.costo, 'data-t="lanzador"', B.dinero < C.lanzador.costo || x.vida <= 0);
-        h += x.bat ? '' : boton('obra', 'Batería <kbd>B</kbd>', C.bateria.costo, 'data-t="bateria"', B.dinero < C.bateria.costo || x.vida <= 0);
-        if (x.lan && x.bat) h += '<span class="tenue">Ya tiene lanzador y batería.</span>';
+        h += x.lan ? '' : boton('obra', 'Lanzador <kbd>L</kbd>', J.costo(E, yo, 'lanzador'), 'data-t="lanzador"', B.dinero < J.costo(E, yo, 'lanzador') || x.vida <= 0);
+        h += x.bat ? '' : boton('obra', 'Batería <kbd>B</kbd>', J.costo(E, yo, 'bateria'), 'data-t="bateria"', B.dinero < J.costo(E, yo, 'bateria') || x.vida <= 0);
+        if (!J.ocupada(x)) h += boton('recluta', 'Reclutar ejército <kbd>R</kbd>', J.costo(E, yo, 'tropa'), '', x.tropas >= C.tropa.max || x.vida < 30 || B.dinero < J.costo(E, yo, 'tropa'));
+        if (x.tropas) h += boton('marcha', 'Mover todos <kbd>V</kbd>', x.tropas, 'data-n="99"') + (x.tropas > 1 ? boton('marcha', 'Mover uno', 1, 'data-n="1"') : '');
       } else if (propio && x.obra <= 0) {
-        const costo = x.tipo === 'lanzador' ? J.nivelDe(E, yo).costo : C.interceptor.costo;
+        const costo = J.costo(E, yo, x.tipo === 'lanzador' ? 'misil' : 'interceptor');
         h += boton('uno', x.tipo === 'lanzador' ? 'Comprar misil' : 'Comprar interceptor', costo, '', x.stock >= x.cap || B.dinero < costo);
         h += boton('lleno', 'Llenar', (x.cap - x.stock) * costo, '', x.stock >= x.cap || B.dinero < costo);
+        h += boton('muda', 'Trasladar a otra ciudad <kbd>V</kbd>', J.costo(E, yo, 'traslado'), '', B.dinero < J.costo(E, yo, 'traslado'));
         if (x.tipo === 'lanzador') h += '<span class="tenue">Con el lanzador elegido, toca un blanco enemigo para dispararle.</span>';
       } else if (!propio) {
         const a = J.disponibles(E, yo, x);
         h += `<div class="fila"><span class="tenue">a tu alcance</span><b>${a.misiles} misiles, ${a.lanzadores.length} lanz.</b></div>`;
         h += boton('fuego', 'Lanzar 1 <kbd>F</kbd>', '', 'data-n="1"', !a.listos) + boton('fuego', 'Salva de todos <kbd>G</kbd>', a.listos || '', 'data-n="99"', !a.listos);
+        if (x.tipo === 'ciudad') {
+          const def = J.defensaDe(x), o = asaltantes(x);
+          h += `<div class="fila"><span class="tenue">defensa por tierra</span><b>${def.toFixed(1)}</b></div>`;
+          if (o) h += boton('asalta', 'Asaltar con ' + o.tropas + ' desde ' + o.nombre + ' <kbd>A</kbd>', pronostico(o.tropas, def));
+          else h += '<span class="tenue">No tienes ejércitos a menos de ' + C.tropa.alcance + ' km.</span>';
+        }
         if (!a.lanzadores.length) {
           const bs = bases(x), sig = C.niveles[B.nivel + 1];
           if (bs.length) h += `<span class="tenue">Fuera de alcance de tus lanzadores. Llegarías desde ${bs.slice(0, 3).map((c) => c.nombre).join(', ')}.</span>` + boton('ir', 'Ir a ' + bs[0].nombre, '', `data-id="${bs[0].id}"`);
-          else if (sig) h += `<span class="tenue">Ninguna ciudad tuya llega con el misil ${J.nivelDe(E, yo).nombre}. El ${sig.nombre} alcanza ${sig.alcance} km.</span>` + boton('mejora', 'Misil ' + sig.nombre, sig.mejora, '', B.dinero < sig.mejora);
+          else if (sig) h += `<span class="tenue">Ninguna ciudad tuya llega con el misil ${J.nivelDe(E, yo).nombre}. El ${sig.nombre} alcanza ${sig.alcance} km.</span>` + boton('mejora', 'Misil ' + sig.nombre, J.costo(E, yo, 'nivel'), '', B.dinero < J.costo(E, yo, 'nivel'));
           else h += '<span class="tenue">Fuera de alcance. Toma una ciudad más cercana para acercar tus lanzadores.</span>';
         }
       }
     }
-    $('sel').innerHTML = h;
+    if (orden) h = `<b>${orden.que === 'marcha' ? 'Mover ' + Math.min(orden.n, orden.c.tropas) + ' desde ' + orden.c.nombre : 'Trasladar ' + orden.x.nombre}</b><span class="tenue">${orden.que === 'marcha' ? 'Toca una ciudad marcada: si es tuya la refuerzas, si es ajena la asaltas.' : 'Toca una ciudad tuya marcada. Mientras viaja no dispara.'}</span>` + boton('cancela', 'Cancelar <kbd>Esc</kbd>');
+    pon('sel', h);
 
     // arsenal
     let nl = 0, nb = 0, ml = 0, mb = 0, cl = 0, cb = 0;
@@ -353,34 +430,55 @@
       if (y.tipo === 'lanzador') { nl++; ml += y.stock; cl += y.cap; } else if (y.tipo === 'bateria') { nb++; mb += y.stock; cb += y.cap; }
     }
     const N = J.nivelDe(E, yo), sig = C.niveles[B.nivel + 1];
-    $('ars').innerHTML = `<div class="fila"><span class="tenue">misil ${N.nombre}</span><b>${N.alcance} km</b></div>
-      ${sig ? boton('mejora', 'Mejorar a ' + sig.nombre + ' <kbd>U</kbd>', sig.mejora, `title="Alcance ${sig.alcance} km, más rápido. Cada misil pasa a costar ${sig.costo}."`, B.dinero < sig.mejora) : ''}
+    const cm = J.costo(E, yo, 'misil'), ci = J.costo(E, yo, 'interceptor'), cn = J.costo(E, yo, 'nivel');
+    pon('ars', `<div class="tipos">${TIPOS.map((k) => { const x = J.costo(E, yo, k); return `<button data-act="tipo" data-t="${k}" class="${B.tipo === k ? 'on' : ''}" title="${DETALLE[k]}">${C.tipos[k].nombre}${x ? ' +' + x : ''}</button>`; }).join('')}</div>
+      <span class="tenue">${DETALLE[B.tipo]} <kbd>Q</kbd> cambia.</span>
+      <div class="fila"><span class="tenue">misil ${N.nombre}</span><b>${N.alcance} km</b></div>
+      ${sig ? boton('mejora', 'Mejorar a ' + sig.nombre + ' <kbd>U</kbd>', cn, `title="Alcance ${sig.alcance} km, más rápido. Cada misil pasa a costar ${sig.costo}."`, B.dinero < cn) : ''}
+      ${Object.keys(C.ramas).map((k) => { const p = J.costo(E, yo, k), n = B.ramas[k]; return boton('rama', C.ramas[k].nombre + ' ' + '●'.repeat(n) + '○'.repeat(C.costoRama.length - n), p === Infinity ? 'máx' : p, `data-t="${k}" title="Cada nivel: ${C.ramas[k].efecto}"`, B.dinero < p); }).join('')}
       <div class="fila" style="margin-top:8px"><span>misiles</span><b>${ml}/${cl} en ${nl}</b></div>
-      ${boton('todos', '+1 por lanzador <kbd>M</kbd>', N.costo, 'data-t="lanzador"', ml >= cl || B.dinero < N.costo)}
+      ${boton('todos', '+1 por lanzador <kbd>M</kbd>', cm, 'data-t="lanzador"', ml >= cl || B.dinero < cm)}
       ${boton('auto', 'Reponer solo', B.autoM ? 'sí' : 'no', 'data-t="autoM"')}
       <div class="fila" style="margin-top:8px"><span>interceptores</span><b>${mb}/${cb} en ${nb}</b></div>
-      ${boton('todos', '+1 por batería <kbd>I</kbd>', C.interceptor.costo, 'data-t="bateria"', mb >= cb || B.dinero < C.interceptor.costo)}
-      ${boton('auto', 'Reponer solo', B.autoI ? 'sí' : 'no', 'data-t="autoI"')}`;
+      ${boton('todos', '+1 por batería <kbd>I</kbd>', ci, 'data-t="bateria"', mb >= cb || B.dinero < ci)}
+      ${boton('auto', 'Reponer solo', B.autoI ? 'sí' : 'no', 'data-t="autoI"')}`);
 
     // países
     const filas = Object.values(E.bandos).map((F) => ({ F, n: J.ciudadesDe(E, F.id).length })).sort((a, b) => b.n - a.n || a.F.nombre.localeCompare(b.F.nombre));
-    $('lista').innerHTML = filas.map(({ F, n }) => {
+    pon('lista', filas.map(({ F, n }) => {
       const hostil = F.id !== yo && F.vivo && (F.enemigo === yo || (F.rencor[yo] || 0) > 20);
       const nota = !F.vivo ? '' : F.id === yo ? 'tú' : hostil ? '<span class="h">hostil</span>' : '';
       return `<div class="pais ${F.vivo ? '' : 'fuera'}" data-pais="${F.id}"><i style="background:${color(F.id)}"></i><span>${F.nombre} ${nota}</span><span>${F.vivo ? n + (n === 1 ? ' ciudad' : ' ciudades') + ' · +' + J.ingresoDe(E, F.id).toFixed(0) : ''}</span></div>`;
-    }).join('');
-    $('parte').innerHTML = parte.map(([t, c]) => `<div class="${c}">${t}</div>`).join('') || '<div>Sin novedades.</div>';
+    }).join(''));
+    // países de los que tengo algo: cuántas regiones faltan para completarlos
+    pon('mios', E.terr.filter((T) => T.ciudades.some((c) => c.dueno === yo)).map((T) => {
+      const n = T.ciudades.filter((c) => c.dueno === yo).length, ya = T.completo === yo;
+      return `<div class="fila ${ya ? '' : 'tenue'}" title="${C.bonos[T.id].texto}"><span>${ya ? '■' : '▨'} ${T.nombre}</span><span>${ya ? C.bonos[T.id].texto : n + ' de ' + T.ciudades.length}</span></div>`;
+    }).join(''));
+    pon('parte', parte.map(([t, c]) => `<div class="${c}">${t}</div>`).join('') || '<div>Sin novedades.</div>');
   }
 
   // ───────────── acciones
   function intento(r) { if (r) aviso(r.charAt(0).toUpperCase() + r.slice(1)); return !r; }
   function disparar(obj, n) {
     if (!obj || J.dueno(obj) === yo) return;
-    const k = J.fuego(E, yo, obj, n);
-    if (!k) { const a = J.disponibles(E, yo, obj); aviso(!a.lanzadores.length ? 'Fuera de alcance' : !a.misiles ? 'Sin misiles a tu alcance' : 'Recargando'); }
+    const tipo = E.bandos[yo].tipo, k = J.fuego(E, yo, obj, n, tipo);
+    if (!k) { const a = J.disponibles(E, yo, obj); aviso(!a.lanzadores.length ? 'Fuera de alcance' : !a.misiles ? 'Sin misiles a tu alcance' : E.bandos[yo].dinero < J.costo(E, yo, tipo) ? 'Falta dinero para el misil ' + C.tipos[tipo].nombre : 'Recargando'); }
   }
   function todos(tipo) { let k = 0; for (const x of E.inst) if (x.tipo === tipo && J.dueno(x) === yo && x.obra <= 0 && x.stock < x.cap && J.comprar(E, yo, x) === '') k++; if (!k) aviso('Nada que reponer o falta dinero'); }
   function obra(tipo) { if (sel && sel.tipo === 'ciudad') intento(J.construir(E, yo, sel, tipo)); }
+
+  function mover(n) {
+    if (!sel || J.dueno(sel) !== yo) return;
+    if (sel.tipo === 'ciudad') { if (sel.tropas) orden = { que: 'marcha', c: sel, n: n || 99 }; else aviso('No hay ejércitos en esa ciudad'); }
+    else if (sel.obra > 0) aviso('Aún en obra'); else orden = { que: 'traslado', x: sel };
+  }
+  function cumplir(c) {
+    const r = orden.que === 'marcha' ? J.marchar(E, yo, orden.c, c, orden.n) : J.trasladar(E, yo, orden.x, c);
+    if (intento(r)) { if (orden.que === 'traslado') sel = null; orden = null; }
+  }
+  function asaltar() { if (!sel || sel.tipo !== 'ciudad' || J.dueno(sel) === yo) return; const o = asaltantes(sel); if (o) intento(J.marchar(E, yo, o, sel, o.tropas)); else aviso('Sin ejércitos cerca'); }
+  function reclutar() { if (sel && sel.tipo === 'ciudad') intento(J.reclutar(E, yo, sel)); }
 
   function accion(b) {
     const a = b.dataset.act;
@@ -389,6 +487,12 @@
     if (a === 'vel') { vel = +b.dataset.v; panel(); return; }
     if (!E || !yo || E.fin) return;
     if (a === 'obra') obra(b.dataset.t);
+    else if (a === 'recluta') reclutar();
+    else if (a === 'marcha' || a === 'muda') mover(+b.dataset.n);
+    else if (a === 'asalta') asaltar();
+    else if (a === 'cancela') orden = null;
+    else if (a === 'tipo') E.bandos[yo].tipo = b.dataset.t;
+    else if (a === 'rama') intento(J.mejorarRama(E, yo, b.dataset.t));
     else if (a === 'uno') intento(J.comprar(E, yo, sel));
     else if (a === 'lleno') { while (sel.stock < sel.cap && J.comprar(E, yo, sel) === '');  }
     else if (a === 'fuego') disparar(sel, +b.dataset.n);
@@ -449,17 +553,27 @@
   function clic(sx, sy, derecho) {
     if (!E || !yo || E.fin) return;
     const x = elegir(sx, sy);
+    if (orden) {
+      const c = x && (x.ciudad || x);
+      if (derecho || !c) orden = null; else cumplir(c);
+      panel(); return;
+    }
     if (derecho) { if (x && J.dueno(x) !== yo) { disparar(x, 1); sel = x; } panel(); return; }
-    if (x && J.dueno(x) !== yo && sel && sel.tipo === 'lanzador' && J.dueno(sel) === yo) { intento(J.lanzar(E, yo, sel, x)); panel(); return; }
+    if (x && J.dueno(x) !== yo && sel && sel.tipo === 'lanzador' && J.dueno(sel) === yo) { intento(J.lanzar(E, yo, sel, x, E.bandos[yo].tipo)); panel(); return; }
     sel = x; panel();
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.key.toLowerCase();
     if (t === ' ') { e.preventDefault(); vel = vel ? 0 : 1; }
     else if (t === '1') vel = 1; else if (t === '2') vel = 2; else if (t === '3') vel = 4;
     else if (!E || !yo || E.fin) return;
-    else if (t === 'escape') sel = null;
+    else if (t === 'escape') { if (orden) orden = null; else sel = null; }
+    else if (t === 'q') { const B = E.bandos[yo]; B.tipo = TIPOS[(TIPOS.indexOf(B.tipo) + 1) % TIPOS.length]; }
+    else if (t === 'r') reclutar();
+    else if (t === 'v') mover();
+    else if (t === 'a') asaltar();
     else if (t === 'f') disparar(sel, 1);
     else if (t === 'g') disparar(sel, 99);
     else if (t === 'm') todos('lanzador');
@@ -477,7 +591,7 @@
     const etiqueta = (v) => (v >= 20 ? 'cómodo' : v >= 11 ? 'medio' : v >= 6 ? 'difícil' : 'heroico');
     $('paises').innerHTML = DATOS.paises.map((p) => {
       const ing = p.ciudades.reduce((s, c) => s + C.ciudad.ingreso[c[3]], 0);
-      return `<button data-pais="${p.id}"><b style="color:${COLOR[p.id]}">${p.nombre}</b><span>${p.ciudades.length} ${p.ciudades.length === 1 ? 'ciudad' : 'ciudades'} · +${ing}/s</span><span>${etiqueta(ing)}</span></button>`;
+      return `<button data-pais="${p.id}"><b style="color:${COLOR[p.id]}">${p.nombre}</b><span>${p.ciudades.length} ${p.ciudades.length === 1 ? 'ciudad' : 'ciudades'} · +${ing}/s</span><span>${etiqueta(ing)}</span><span>${C.bonos[p.id].texto}</span></button>`;
     }).join('');
     const pintar = () => { for (const b of document.querySelectorAll('#dif button')) b.classList.toggle('on', b.dataset.d === dif); };
     $('dif').addEventListener('click', (e) => { const b = e.target.closest('button[data-d]'); if (!b) return; dif = b.dataset.d; try { localStorage.setItem('irondome.dificultad', dif); } catch (x) { /* da igual */ } pintar(); });
@@ -485,12 +599,12 @@
     $('paises').addEventListener('click', (e) => { const b = e.target.closest('button[data-pais]'); if (b) empezar(b.dataset.pais); });
   }
   function empezar(id) {
-    yo = id; sel = null; fx.length = 0; parte.length = 0;
+    yo = id; sel = null; orden = null; fx.length = 0; parte.length = 0;
     E = J.crear(DATOS, { semilla, jugador: id, dificultad: dif });
     $('inicio').hidden = true;
     const cap = E.terr.find((T) => T.id === id).ciudades[0], p = proy(cap.lon, cap.lat);
     cam.k = k0 * 1.9; cam.x = p[0]; cam.y = p[1];
-    anotar('Empiezas con un lanzador y una batería en ' + cap.nombre + '.', 'b');
+    anotar('Empiezas con lanzador, batería y ' + cap.tropas + (cap.tropas === 1 ? ' ejército' : ' ejércitos') + ' en ' + cap.nombre + '.', 'b');
     son('alerta', 0.5);
     panel();
   }

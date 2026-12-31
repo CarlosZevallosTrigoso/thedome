@@ -2,7 +2,14 @@
 
 Juego de estrategia en tiempo real para navegador. Eliges un país, construyes lanzadores y baterías interceptoras, y tomas a los demás región por región a misilazos. Un solo `index.html`, sin dependencias ni conexión.
 
-Versión 0.4: acto 1, Sudamérica, con misil zonal (1200 km), mejora a continental (3200 km, tecla `U`) un interceptor y tres dificultades.
+Versión 0.5: acto 1, Sudamérica, con tres dificultades.
+
+- **Región ocupada y país completo.** Una región ajena rinde la mitad y se subleva si se queda sin ejército mientras su país siga en pie. Al tener todas las regiones de un país rinde entero y da una ventaja propia (`CFG.bonos`).
+- **Ejércitos.** Se reclutan en regiones leales, marchan hasta 900 km, resisten en la guarnición y asaltan ciudades debilitadas.
+- **Misiles.** Estándar, señuelos, preciso y pesado, elegidos al disparar. Alcance zonal (1200 km) o continental (3200 km).
+- **Mejoras.** Velocidad, poder, precisión y escudo, con tres niveles cada una.
+- **Traslados.** Lanzadores y baterías se mudan entre ciudades propias con su carga.
+- **Coalición.** Quien pasa de un cuarto del continente se vuelve el blanco preferido de los demás.
 
 ## Jugar
 
@@ -12,6 +19,7 @@ Abre `index.html`. Con `?semilla=123` la partida es reproducible.
 - Clic en una ciudad tuya: construir lanzador (`L`) o batería (`B`).
 - Clic en un blanco enemigo: `F` lanza un misil, `G` una salva de todos los lanzadores listos. El clic derecho sobre el blanco también lanza.
 - Con un lanzador tuyo elegido, cada clic en un blanco enemigo dispara desde ese lanzador.
+- `Q` cambia el tipo de misil. `R` recluta, `V` mueve ejércitos o traslada la instalación elegida, `A` asalta el blanco elegido y `U` sube el alcance.
 - `M` e `I` reponen un misil o un interceptor en cada instalación. Espacio pausa; `1`, `2`, `3` cambian la velocidad.
 
 ## Desarrollo

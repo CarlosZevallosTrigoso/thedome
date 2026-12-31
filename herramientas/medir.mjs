@@ -1,10 +1,16 @@
 // Mide la dificultad con un jugador simulado sencillo: defiende todas sus ciudades,
 // pone lanzadores cerca del vecino más flojo y dispara salvas de 3 o más.
-// Uso: node herramientas/medir.mjs [dificultad] [minutos]
+// Uso: node herramientas/medir.mjs [dificultad] [minutos] [países separados por coma]
+// Sin países mide cuatro, cada uno en su propio proceso.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const J = require('../src/logica.js'), DATOS = require('../src/datos.js'), C = J.CFG;
 const dif = process.argv[2] || 'normal', MIN = +(process.argv[3] || 20);
+if (!process.argv[4]) {
+  const { spawn } = await import('node:child_process');
+  await Promise.all(['PER', 'ARG', 'ECU', 'BRA'].map((p) => new Promise((ok) => spawn(process.execPath, [process.argv[1], dif, MIN, p], { stdio: 'inherit' }).on('close', ok))));
+  process.exit();
+}
 
 function jugar(E, yo) {
   const B = E.bandos[yo]; B.autoI = true; B.autoM = true;
@@ -14,11 +20,28 @@ function jugar(E, yo) {
   const R = J.alcanceDe(E, yo);
   const cerca = (c) => Math.min(...ajenas.map((e) => J.distKm(c.lon, c.lat, e.lon, e.lat)));
   const nBat = mias.filter((c) => c.bat).length, nLan = mias.filter((c) => c.lan).length;
-  if (sinBat && nBat <= nLan && B.dinero >= C.bateria.costo) J.construir(E, yo, sinBat, 'bateria');
-  else if (B.dinero >= C.lanzador.costo) { const c = mias.filter((x) => !x.lan && cerca(x) < R - 60).sort((a, b) => cerca(a) - cerca(b))[0]; if (c) J.construir(E, yo, c, 'lanzador'); }
+  if (sinBat && nBat <= nLan && B.dinero >= J.costo(E, yo, 'bateria')) J.construir(E, yo, sinBat, 'bateria');
+  else if (B.dinero >= J.costo(E, yo, 'lanzador')) { const c = mias.filter((x) => !x.lan && cerca(x) < R - 60).sort((a, b) => cerca(a) - cerca(b))[0]; if (c) J.construir(E, yo, c, 'lanzador'); }
+  // guarnece lo ocupado y asalta lo que ya está blando
+  const km = (p, q) => J.distKm(p.lon, p.lat, q.lon, q.lat), van = (c) => E.viajes.some((v) => v.de === yo && v.n && v.hacia === c);
+  const mal = mias.filter((c) => c.resist > 20 && !c.tropas && !van(c)).sort((a, b) => b.resist - a.resist)[0];
+  if (mal) {
+    const de = mias.filter((c) => c.tropas > (J.ocupada(c) ? 1 : 0) && km(c, mal) <= C.tropa.alcance).sort((a, b) => km(a, mal) - km(b, mal))[0];
+    if (de) J.marchar(E, yo, de, mal, 1);
+    else { const r = mias.filter((c) => !J.ocupada(c) && c.vida > 40).sort((a, b) => km(a, mal) - km(b, mal))[0]; if (r) J.reclutar(E, yo, r); }
+  }
+  // refuerza la ciudad propia más golpeada y asalta lo que ya está blando
+  const roja = mias.filter((c) => !J.ocupada(c) && c.vida >= 30 && E.t - c.golpe < 20 && c.tropas < 3).sort((a, b) => b.nivel - a.nivel)[0];
+  if (roja && B.dinero >= J.costo(E, yo, 'tropa') + 60) J.reclutar(E, yo, roja);
+  for (const c of mias) {
+    const n = c.tropas - (J.ocupada(c) ? 1 : 0);
+    const obj = n > 0 && ajenas.find((e) => e.tipo === 'ciudad' && !van(e) && km(c, e) <= C.tropa.alcance && n * 0.85 > J.defensaDe(e));
+    if (obj) { J.marchar(E, yo, c, obj, n); break; }
+  }
+  if (B.dinero > 450) for (const k of ['escudo', 'poder', 'velocidad']) if (J.costo(E, yo, k) + 150 < B.dinero) { J.mejorarRama(E, yo, k); break; }
   const lans = E.inst.filter((x) => x.tipo === 'lanzador' && J.dueno(x) === yo && x.obra <= 0);
   const alTiro = (e) => lans.some((l) => J.distKm(l.lon, l.lat, e.lon, e.lat) <= R);
-  if (!ajenas.some(alTiro) && B.dinero >= 500 && B.nivel === 1 && lans.length >= 2) J.mejorar(E, yo);
+  if (!ajenas.some(alTiro) && B.dinero >= J.costo(E, yo, 'nivel') && B.nivel === 1 && lans.length >= 2) J.mejorar(E, yo);
   if (lans.reduce((s, l) => s + l.stock, 0) < 3) return;
   // se concentra en una ciudad hasta que cae: primero su batería, luego su lanzador, luego ella
   const op = ajenas.filter(alTiro).filter((e) => e.vida > 0);
@@ -32,7 +55,7 @@ function jugar(E, yo) {
   for (const e of [c.bat, c.lan, c].filter((e) => e && e.vida > 0 && alTiro(e)).slice(0, 2)) J.fuego(E, yo, e, 3);
 }
 
-for (const pais of ['PER', 'ARG', 'ECU', 'BRA']) {
+for (const pais of process.argv[4].split(',')) {
   const res = [];
   for (let s = 1; s <= 12; s++) {
     const E = J.crear(DATOS, { semilla: s * 7919, jugador: pais, dificultad: dif });
