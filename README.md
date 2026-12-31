@@ -2,7 +2,7 @@
 
 Juego de estrategia en tiempo real para navegador. Eliges un país, construyes lanzadores y baterías interceptoras, y haces capitular a los demás a misilazos. Un solo `index.html`, sin dependencias ni conexión.
 
-Versión 0.1: acto 1, Sudamérica, con un misil zonal (1200 km) y un interceptor.
+Versión 0.2: acto 1, Sudamérica, con misil zonal (1200 km), mejora a continental (3200 km, tecla `U`) y un interceptor.
 
 ## Jugar
 

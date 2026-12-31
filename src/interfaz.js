@@ -67,6 +67,13 @@
     return mejor;
   }
 
+  // Ciudades mías sin lanzador desde las que se alcanzaría a `obj`, la más cercana primero.
+  function bases(obj) {
+    const R = J.alcanceDe(E, yo) - C.separacion;
+    return E.inst.filter((c) => c.tipo === 'ciudad' && c.terr.dueno === yo && !c.lan && c.vida > 0 && J.distKm(c.lon, c.lat, obj.lon, obj.lat) <= R)
+      .sort((p, q) => J.distKm(p.lon, p.lat, obj.lon, obj.lat) - J.distKm(q.lon, q.lat, obj.lon, obj.lat));
+  }
+
   // ───────────── sonido sintetizado, bajo y con tope de repetición
   let ac = null; const ultimo = {};
   function son(tipo, vol) {
@@ -117,6 +124,7 @@
       } else if (e.tipo === 'intercepcion' || e.tipo === 'fallo') {
         fx.push({ tipo: e.tipo === 'fallo' ? 'fallo' : 'int', lon: e.lon, lat: e.lat, t: 0, dur: 0.5, c: color(e.de) });
         if (e.tipo === 'intercepcion' && (mio || contraMi)) son('intercepcion');
+      } else if (e.tipo === 'mejora') { anotar(mio ? 'Ya tienes el misil ' + C.niveles[e.nivel].nombre + '.' : E.bandos[e.de].nombre + ' estrena el misil ' + C.niveles[e.nivel].nombre, mio ? 'b' : 'a'); if (mio) son('capitula', 0.6);
       } else if (e.tipo === 'listo' && mio) anotar(e.inst.nombre + ', en servicio', 'b');
       else if (e.tipo === 'destruido') {
         if (contraMi) { anotar('Perdiste: ' + e.inst.nombre, 'a'); if (sel === e.inst) sel = null; }
@@ -169,9 +177,9 @@
       if (x.obra > 0) continue;
       const propio = x.terr.dueno === yo;
       if (x.tipo === 'bateria') anillo(x, C.interceptor.alcance, alfa(color(x.terr.dueno), x.stock > 0 ? (propio ? 0.4 : 0.26) : 0.1), 1, [3, 4]);
-      else if (x.tipo === 'lanzador' && propio) anillo(x, C.misil.alcance, alfa(YO, x === sel ? 0.7 : 0.13), 1);
+      else if (x.tipo === 'lanzador' && propio) anillo(x, J.alcanceDe(E, yo), alfa(YO, x === sel ? 0.7 : 0.13), 1);
     }
-    if (sel && sel.tipo === 'ciudad' && sel.terr.dueno === yo && !sel.lan) anillo(sel, C.misil.alcance, alfa(YO, 0.35), 1, [2, 5]);
+    if (sel && sel.tipo === 'ciudad' && sel.terr.dueno === yo && !sel.lan) anillo(sel, J.alcanceDe(E, yo), alfa(YO, 0.35), 1, [2, 5]);
 
     // líneas de tiro posibles sobre el blanco elegido
     if (sel && sel.terr.dueno !== yo && yo) {
@@ -181,6 +189,8 @@
         g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]);
         g.strokeStyle = alfa(YO, l.stock > 0 && l.cool <= 0 ? 0.5 : 0.15); g.lineWidth = 1; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]);
       }
+      // ciudades mías desde donde un lanzador nuevo llegaría al blanco
+      for (const c of bases(sel)) { const p = pant(c.lon, c.lat); g.strokeStyle = alfa(YO, 0.9); g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.arc(p[0], p[1], tam(c) + 8, 0, 6.2832); g.stroke(); g.setLineDash([]); }
     }
 
     // misiles e interceptores
@@ -285,7 +295,7 @@
         h += x.bat ? '' : boton('obra', 'Batería <kbd>B</kbd>', C.bateria.costo, 'data-t="bateria"', B.dinero < C.bateria.costo || x.vida <= 0);
         if (x.lan && x.bat) h += '<span class="tenue">Ya tiene lanzador y batería.</span>';
       } else if (propio && x.obra <= 0) {
-        const costo = x.tipo === 'lanzador' ? C.misil.costo : C.interceptor.costo;
+        const costo = x.tipo === 'lanzador' ? J.nivelDe(E, yo).costo : C.interceptor.costo;
         h += boton('uno', x.tipo === 'lanzador' ? 'Comprar misil' : 'Comprar interceptor', costo, '', x.stock >= x.cap || B.dinero < costo);
         h += boton('lleno', 'Llenar', (x.cap - x.stock) * costo, '', x.stock >= x.cap || B.dinero < costo);
         if (x.tipo === 'lanzador') h += '<span class="tenue">Con el lanzador elegido, toca un blanco enemigo para dispararle.</span>';
@@ -293,7 +303,12 @@
         const a = J.disponibles(E, yo, x);
         h += `<div class="fila"><span class="tenue">a tu alcance</span><b>${a.misiles} misiles, ${a.lanzadores.length} lanz.</b></div>`;
         h += boton('fuego', 'Lanzar 1 <kbd>F</kbd>', '', 'data-n="1"', !a.listos) + boton('fuego', 'Salva de todos <kbd>G</kbd>', a.listos || '', 'data-n="99"', !a.listos);
-        if (!a.lanzadores.length) h += '<span class="tenue">Fuera de alcance. Construye un lanzador en una ciudad más cercana.</span>';
+        if (!a.lanzadores.length) {
+          const bs = bases(x), sig = C.niveles[B.nivel + 1];
+          if (bs.length) h += `<span class="tenue">Fuera de alcance de tus lanzadores. Llegarías desde ${bs.slice(0, 3).map((c) => c.nombre).join(', ')}.</span>` + boton('ir', 'Ir a ' + bs[0].nombre, '', `data-id="${bs[0].id}"`);
+          else if (sig) h += `<span class="tenue">Ninguna ciudad tuya llega con el misil ${J.nivelDe(E, yo).nombre}. El ${sig.nombre} alcanza ${sig.alcance} km.</span>` + boton('mejora', 'Misil ' + sig.nombre, sig.mejora, '', B.dinero < sig.mejora);
+          else h += '<span class="tenue">Fuera de alcance. Conquista un país más cercano para acercar tus lanzadores.</span>';
+        }
       }
     }
     $('sel').innerHTML = h;
@@ -304,8 +319,11 @@
       if (y.terr.dueno !== yo || y.obra > 0) continue;
       if (y.tipo === 'lanzador') { nl++; ml += y.stock; cl += y.cap; } else if (y.tipo === 'bateria') { nb++; mb += y.stock; cb += y.cap; }
     }
-    $('ars').innerHTML = `<div class="fila"><span>misiles</span><b>${ml}/${cl} en ${nl}</b></div>
-      ${boton('todos', '+1 por lanzador <kbd>M</kbd>', C.misil.costo, 'data-t="lanzador"', ml >= cl || B.dinero < C.misil.costo)}
+    const N = J.nivelDe(E, yo), sig = C.niveles[B.nivel + 1];
+    $('ars').innerHTML = `<div class="fila"><span class="tenue">misil ${N.nombre}</span><b>${N.alcance} km</b></div>
+      ${sig ? boton('mejora', 'Mejorar a ' + sig.nombre + ' <kbd>U</kbd>', sig.mejora, `title="Alcance ${sig.alcance} km, más rápido. Cada misil pasa a costar ${sig.costo}."`, B.dinero < sig.mejora) : ''}
+      <div class="fila" style="margin-top:8px"><span>misiles</span><b>${ml}/${cl} en ${nl}</b></div>
+      ${boton('todos', '+1 por lanzador <kbd>M</kbd>', N.costo, 'data-t="lanzador"', ml >= cl || B.dinero < N.costo)}
       ${boton('auto', 'Reponer solo', B.autoM ? 'sí' : 'no', 'data-t="autoM"')}
       <div class="fila" style="margin-top:8px"><span>interceptores</span><b>${mb}/${cb} en ${nb}</b></div>
       ${boton('todos', '+1 por batería <kbd>I</kbd>', C.interceptor.costo, 'data-t="bateria"', mb >= cb || B.dinero < C.interceptor.costo)}
@@ -342,6 +360,8 @@
     else if (a === 'lleno') { while (sel.stock < sel.cap && J.comprar(E, yo, sel) === '');  }
     else if (a === 'fuego') disparar(sel, +b.dataset.n);
     else if (a === 'todos') todos(b.dataset.t);
+    else if (a === 'mejora') intento(J.mejorar(E, yo));
+    else if (a === 'ir') { const c = E.inst.find((y) => y.id === +b.dataset.id); if (c) { sel = c; const p = proy(c.lon, c.lat); cam.x = p[0]; cam.y = p[1]; } }
     else if (a === 'auto') E.bandos[yo][b.dataset.t] = !E.bandos[yo][b.dataset.t];
     panel();
   }
@@ -413,6 +433,7 @@
     else if (t === 'i') todos('bateria');
     else if (t === 'l') obra('lanzador');
     else if (t === 'b') obra('bateria');
+    else if (t === 'u') intento(J.mejorar(E, yo));
     else return;
     panel();
   });

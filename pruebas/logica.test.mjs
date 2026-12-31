@@ -81,3 +81,19 @@ test('partidas completas entre IAs sin valores rotos', () => {
     console.log(`   semilla ${s}: t=${E.t.toFixed(0)} s, quedan ${vivos.length} (${vivos.map((b) => b.id + ':' + E.terr.filter((t) => t.dueno === b.id).length).join(' ')}), misiles simultáneos máx ${max}`);
   }
 });
+
+test('la mejora a continental amplía el alcance y encarece el misil', () => {
+  const E = J.crear(DATOS, { semilla: 3, jugador: 'PER' });
+  const lima = E.terr.find((t) => t.id === 'PER').ciudades[0], monte = E.terr.find((t) => t.id === 'PRY').ciudades[0];
+  E.bandos.PER.dinero = 100;
+  assert.equal(J.mejorar(E, 'PER'), 'falta dinero');
+  E.bandos.PER.dinero = 1000;
+  assert.equal(J.lanzar(E, 'PER', lima.lan, monte), 'fuera de alcance');
+  assert.equal(J.mejorar(E, 'PER'), '');
+  assert.equal(E.bandos.PER.dinero, 500);
+  assert.equal(J.alcanceDe(E, 'PER'), 3200);
+  assert.equal(J.lanzar(E, 'PER', lima.lan, monte), '');
+  assert.equal(J.mejorar(E, 'PER'), 'no hay más mejoras');
+  lima.lan.stock = 0; J.comprar(E, 'PER', lima.lan);
+  assert.equal(E.bandos.PER.dinero, 500 - 45);
+});

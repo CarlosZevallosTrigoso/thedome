@@ -3,6 +3,10 @@
 
 const CFG = {
   misil: { alcance: 1200, vel: 95, sigma: 22, radio: 45, dano: 55, costo: 30 },   // km, km/s de juego
+  // Niveles de misil de cada bando: lo que cambia entre uno y otro. La mejora vale para todos sus lanzadores.
+  niveles: [null,
+    { nombre: 'zonal', alcance: 1200, vel: 95, costo: 30 },
+    { nombre: 'continental', alcance: 3200, vel: 140, costo: 45, mejora: 500 }],
   interceptor: { alcance: 320, vel: 320, pk: 0.6, costo: 12 },
   lanzador: { costo: 140, vida: 70, radio: 12, cap: 6, recarga: 3, obra: 10 },
   bateria: { costo: 120, vida: 60, radio: 14, cap: 8, recarga: 1.6, obra: 10 },
@@ -85,7 +89,7 @@ function crear(datos, op) {
     E.bandos[p.id] = {
       id: p.id, nombre: p.nombre, dinero: CFG.dineroInicial, puntos: 0, vivo: true, ia: p.id !== E.jugador,
       agres, defensa: 0.35 + 0.45 * rng(), despierta: 70 + (1 - agres) * 150 + rng() * 30,
-      rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
+      nivel: 1, rencor: {}, enemigo: null, revisa: 0, salva: false, piensa: rng() * 1.5, golpeado: -99,
       autoM: false, autoI: true,
       stats: { lanzados: 0, impactos: 0, intercepciones: 0, conquistas: 0 },
     };
@@ -144,13 +148,15 @@ function ingresoDe(E, b) {
   return s * (E.bandos[b].ia ? CFG.iaIngreso : 1);
 }
 
-function enAlcance(lan, obj) { return distKm(lan.lon, lan.lat, obj.lon, obj.lat) <= CFG.misil.alcance; }
+const nivelDe = (E, b) => CFG.niveles[E.bandos[b].nivel];
+const alcanceDe = (E, b) => nivelDe(E, b).alcance;
+function enAlcance(E, lan, obj) { return distKm(lan.lon, lan.lat, obj.lon, obj.lat) <= alcanceDe(E, lan.terr.dueno); }
 
 // Lanzadores de `b` que alcanzan a `obj`, con cuántos están listos y cuántos misiles suman.
 function disponibles(E, b, obj) {
   const r = { lanzadores: [], listos: 0, misiles: 0 };
   for (const x of E.inst) {
-    if (x.tipo !== 'lanzador' || x.terr.dueno !== b || x.obra > 0 || !enAlcance(x, obj)) continue;
+    if (x.tipo !== 'lanzador' || x.terr.dueno !== b || x.obra > 0 || !enAlcance(E, x, obj)) continue;
     r.lanzadores.push(x); r.misiles += x.stock;
     if (x.stock > 0 && x.cool <= 0) r.listos++;
   }
@@ -177,7 +183,7 @@ function comprar(E, b, x) {
   if ((x.tipo !== 'lanzador' && x.tipo !== 'bateria') || dueno(x) !== b) return 'no es tuyo';
   if (x.obra > 0) return 'aún en obra';
   if (x.stock >= x.cap) return 'está lleno';
-  const costo = x.tipo === 'lanzador' ? CFG.misil.costo : CFG.interceptor.costo;
+  const costo = x.tipo === 'lanzador' ? nivelDe(E, b).costo : CFG.interceptor.costo;
   if (B.dinero < costo) return 'falta dinero';
   B.dinero -= costo; x.stock++;
   return '';
@@ -190,17 +196,28 @@ function lanzar(E, b, lan, obj) {
   if (lan.stock <= 0) return 'sin misiles';
   if (lan.cool > 0) return 'recargando';
   const d = distKm(lan.lon, lan.lat, obj.lon, obj.lat);
-  if (d > CFG.misil.alcance) return 'fuera de alcance';
+  const N = nivelDe(E, b);
+  if (d > N.alcance) return 'fuera de alcance';
   lan.stock--; lan.cool = CFG.lanzador.recarga;
   const ex = gauss(E.rng) * CFG.misil.sigma, ey = gauss(E.rng) * CFG.misil.sigma;
   const p = destino(obj.lon, obj.lat, Math.atan2(ex, ey), Math.hypot(ex, ey));
   const m = {
     id: E.sig++, de: b, contra: dueno(obj), objetivo: obj, lo0: lan.lon, la0: lan.lat, lo1: p[0], la1: p[1],
-    t: 0, T: Math.max(0.5, distKm(lan.lon, lan.lat, p[0], p[1]) / CFG.misil.vel), lon: lan.lon, lat: lan.lat, asig: 0, vivo: true,
+    t: 0, T: Math.max(0.5, distKm(lan.lon, lan.lat, p[0], p[1]) / N.vel), lon: lan.lon, lat: lan.lat, asig: 0, vivo: true,
   };
   E.misiles.push(m);
   E.bandos[b].stats.lanzados++;
   E.eventos.push({ tipo: 'lanzamiento', de: b, contra: m.contra, lon: lan.lon, lat: lan.lat });
+  return '';
+}
+
+// Pasa al siguiente nivel de misil (más alcance y velocidad, misiles más caros).
+function mejorar(E, b) {
+  const B = E.bandos[b], sig = CFG.niveles[B.nivel + 1];
+  if (!sig) return 'no hay más mejoras';
+  if (B.dinero < sig.mejora) return 'falta dinero';
+  B.dinero -= sig.mejora; B.nivel++;
+  E.eventos.push({ tipo: 'mejora', de: b, nivel: B.nivel });
   return '';
 }
 
@@ -374,7 +391,7 @@ function pensar(E, B) {
   // 1. a quién apunta
   if (E.t >= B.revisa || (B.enemigo && !E.bandos[B.enemigo].vivo)) {
     B.revisa = E.t + 12;
-    const mio = ingresoDe(E, b);
+    const mio = ingresoDe(E, b), alcance = alcanceDe(E, b);
     let mejor = null, nota = -1;
     for (const f in E.bandos) {
       const F = E.bandos[f];
@@ -384,7 +401,7 @@ function pensar(E, B) {
       const suyas = ciudadesDe(E, f);
       let dmin = 1e9, integ = 0;
       for (const s of suyas) { integ += s.vida / s.vidaMax; for (const c of mias) dmin = Math.min(dmin, distKm(c.lon, c.lat, s.lon, s.lat)); }
-      if (dmin > C.misil.alcance) continue;
+      if (dmin > alcance) continue;
       integ /= suyas.length || 1;
       const razon = Math.max(0.2, Math.min(2, mio / (ingresoDe(E, f) + 1)));
       const n = r * 0.5 + B.agres * (20 * razon + 25 * (1 - integ)) + E.rng() * 8 + (f === B.enemigo ? 10 : 0);
@@ -395,6 +412,10 @@ function pensar(E, B) {
   const enemigas = B.enemigo ? E.inst.filter((x) => x.terr.dueno === B.enemigo) : [];
   const cerca = (c) => { let d = 1e9; for (const e of enemigas) d = Math.min(d, distKm(c.lon, c.lat, e.lon, e.lat)); return d; };
 
+  // 1b. mejora de misil: tarde y ya crecido, o cuando no le queda nadie a tiro
+  const sig = C.niveles[B.nivel + 1];
+  if (sig && B.dinero >= sig.mejora + 120 && ((E.t > 480 && E.terr.filter((T) => T.dueno === b).length >= 3) || (E.t > B.despierta + 60 && !B.enemigo))) mejorar(E, b);
+
   // 2. una obra por vez
   const vivas = mias.filter((c) => c.vida > 0);
   const nLan = mias.filter((c) => c.lan).length, nBat = mias.filter((c) => c.bat).length;
@@ -404,7 +425,7 @@ function pensar(E, B) {
     const c = vivas.filter((x) => !x.bat).sort((p, q) => (q.nivel + (E.t - q.golpe < 20 ? 2 : 0)) - (p.nivel + (E.t - p.golpe < 20 ? 2 : 0)))[0];
     if (c) construir(E, b, c, 'bateria');
   } else if (nLan < qLan && B.dinero >= C.lanzador.costo) {
-    const c = vivas.filter((x) => !x.lan && (!B.enemigo || cerca(x) <= C.misil.alcance - C.separacion)).sort((p, q) => cerca(p) - cerca(q))[0];
+    const c = vivas.filter((x) => !x.lan && (!B.enemigo || cerca(x) <= alcanceDe(E, b) - C.separacion)).sort((p, q) => cerca(p) - cerca(q))[0];
     if (c) construir(E, b, c, 'lanzador');
   }
 
@@ -418,12 +439,12 @@ function pensar(E, B) {
     }
   };
   const bats = () => llenar('bateria', C.interceptor.costo, () => true);
-  const lans = () => { if (B.enemigo) llenar('lanzador', C.misil.costo, (x) => enemigas.some((e) => enAlcance(x, e))); };
+  const lans = () => { if (B.enemigo) llenar('lanzador', nivelDe(E, b).costo, (x) => enemigas.some((e) => enAlcance(E, x, e))); };
   if (bajoAtaque) { bats(); lans(); } else { lans(); bats(); }
 
   // 4. disparar en salvas: junta misiles y los suelta a la vez para saturar la defensa
   if (!B.enemigo) { B.salva = false; return; }
-  const listos = E.inst.filter((x) => x.tipo === 'lanzador' && x.terr.dueno === b && x.obra <= 0 && x.stock > 0 && enemigas.some((e) => enAlcance(x, e)));
+  const listos = E.inst.filter((x) => x.tipo === 'lanzador' && x.terr.dueno === b && x.obra <= 0 && x.stock > 0 && enemigas.some((e) => enAlcance(E, x, e)));
   const total = listos.reduce((s, x) => s + x.stock, 0);
   if (!B.salva && total >= 2 + Math.round(B.agres * 4)) B.salva = true;
   if (B.salva && total === 0) B.salva = false;
@@ -432,7 +453,7 @@ function pensar(E, B) {
     if (l.cool > 0) continue;
     let suma = 0; const op = [];
     for (const e of enemigas) {
-      if (e.vida <= 0 && e.tipo !== 'ciudad' || !enAlcance(l, e)) continue;
+      if (e.vida <= 0 && e.tipo !== 'ciudad' || !enAlcance(E, l, e)) continue;
       const w = e.tipo === 'bateria' ? 3 : e.tipo === 'lanzador' ? (e.stock > 0 ? 3.2 : 2.4) : e.nivel * (e.vida / e.vidaMax + 0.15);
       suma += w; op.push([e, w]);
     }
@@ -441,5 +462,5 @@ function pensar(E, B) {
   }
 }
 
-const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, fuego, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
+const IRONDOME = { CFG, crear, paso, construir, comprar, lanzar, mejorar, fuego, alcanceDe, nivelDe, disponibles, dueno, integridad, ingresoDe, ciudadesDe, distKm, destino, intermedio, dentro, mulberry32 };
 if (typeof module !== 'undefined') module.exports = IRONDOME;
