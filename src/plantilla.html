@@ -17,17 +17,18 @@
     <div id="inicio">
       <div>
         <h1>irondome</h1>
-        <p>Elige un país y toma el mapa entero región por región. Las ciudades dan dinero para lanzadores, baterías, misiles y ejércitos. Una ciudad cae si los misiles la rinden, o si la debilitas y tus ejércitos la asaltan.</p><p>Una región ocupada rinde la mitad y se subleva si la dejas sin ejército. Al completar un país rinde entero, deja de resistirse y te da la ventaja que ves abajo. Tu propio país también la da, hasta que pierdas una región.</p>
+        <p>Elige un país y toma el mapa región por región. En el mundo ganas con la mitad de las ciudades. Las ciudades dan dinero para lanzadores, baterías, misiles y ejércitos. Una ciudad cae si los misiles la rinden, o si la debilitas y tus ejércitos la asaltan.</p><p>Una región ocupada rinde la mitad y se subleva si la dejas sin ejército. Al completar un país rinde entero, deja de resistirse y te da la ventaja que ves abajo. Tu propio país también la da, hasta que pierdas una región.</p>
         <div id="mapas"><span class="tenue">Mapa</span></div>
         <div id="dif"><span class="tenue">Dificultad</span><button data-d="facil" title="Los rivales ganan el 40 %, te dejan en paz ocho minutos y solo uno te ataca a la vez">tranquila</button><button data-d="normal" title="Rivales al 55 %, cinco minutos de calma, un atacante a la vez">normal</button><button data-d="dificil" title="Rivales al 80 %, minuto y medio de calma, hasta tres atacantes">dura</button></div>
+        <div id="filtro" hidden><input id="busca" type="search" placeholder="Buscar país" aria-label="Buscar país"><span id="zonas"></span></div>
         <div id="paises"></div>
         <p class="tenue">Arrastra para mover el mapa, rueda o pellizco para acercar. Clic en una ciudad tuya para construir; clic en un blanco enemigo y <kbd>F</kbd> para lanzar, o clic derecho sobre el blanco. <kbd>Q</kbd> cambia el tipo de misil y <kbd>V</kbd> mueve ejércitos o instalaciones.</p>
       </div>
     </div>
-    <div id="fin" hidden><div><h1 id="finT"></h1><p id="finP"></p><button data-act="otra">Jugar de nuevo</button></div></div>
+    <div id="fin" hidden><div><h1 id="finT"></h1><p id="finP"></p><button data-act="sigue" id="sigue" hidden>Seguir hasta tomarlo todo</button> <button data-act="otra">Jugar de nuevo</button></div></div>
   </div>
   <aside id="panel">
-    <h1 id="titulo" title="Recargar">iron<i>dome</i> <span class="tenue v">v0.6</span></h1>
+    <h1 id="titulo" title="Recargar">iron<i>dome</i> <span class="tenue v">v0.7</span></h1>
     <div id="cab"></div>
     <div id="tiempo">
       <button data-act="vel" data-v="0" title="Espacio">‖</button><button data-act="vel" data-v="1" title="1">1×</button><button data-act="vel" data-v="2" title="2">2×</button><button data-act="vel" data-v="4" title="3">4×</button><button data-act="mudo" id="mudo" title="Sonido">♪</button>

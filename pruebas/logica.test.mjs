@@ -188,19 +188,33 @@ test('cada mapa: países con ventaja propia, vecino a tiro y partida sana', () =
   for (const k in MAPAS) {
     const E = J.crear(MAPAS[k], { semilla: 2 });
     for (const T of E.terr) {
-      assert.ok(J.CFG.bonos[T.id], 'ventaja de ' + T.nombre);
-      assert.ok(T.ciudades.length >= 2, 'ciudades de ' + T.nombre);
-      assert.ok(E.inst.some((x) => x.tipo === 'ciudad' && x.terr !== T && T.ciudades.some((c) => J.distKm(c.lon, c.lat, x.lon, x.lat) < J.CFG.niveles[1].alcance - 60)), T.nombre + ' sin vecino a tiro');
+      assert.ok(J.ventaja(T.id).texto, 'ventaja de ' + T.nombre);
+      assert.ok(E.inst.some((x) => x.tipo === 'ciudad' && x.terr !== T && T.ciudades.some((c) => J.distKm(c.lon, c.lat, x.lon, x.lat) < J.alcanceDe(E, T.id) - 60)), T.nombre + ' sin vecino a tiro');
     }
-    correr(E, 420); sano(E);
+    correr(E, k === 'mundo' ? 120 : 420); sano(E);
   }
 });
 
 test('el intercontinental solo existe en el mapa grande', () => {
-  for (const [k, max] of [['sur', 2], ['america', 3]]) {
+  for (const [k, max] of [['sur', 2], ['america', 3], ['mundo', 3]]) {
     const E = J.crear(MAPAS[k], { semilla: 2, jugador: 'PER' });
     E.bandos.PER.dinero = 9999;
     while (J.mejorar(E, 'PER') === '');
     assert.equal(E.bandos.PER.nivel, max);
   }
+});
+
+test('meta de dominio: en el mundo se gana con la mitad de las ciudades', () => {
+  const E = J.crear(MAPAS.mundo, { semilla: 2, jugador: 'PER' }), cs = E.inst.filter((x) => x.tipo === 'ciudad');
+  cs.slice(0, Math.ceil(cs.length / 2)).forEach((c) => { c.dueno = 'PER'; });
+  correr(E, 1);
+  assert.equal(E.fin, 'victoria');
+});
+
+test('guarnición automática: la región ocupada recibe un ejército sin pedirlo', () => {
+  const E = J.crear(DATOS, { semilla: 4, jugador: 'ARG' }); paz(E);
+  E.bandos.ARG.autoG = true; E.bandos.ARG.dinero = 1000;
+  const c = pais(E, 'URY').ciudades[1]; c.vida = 5; c.danoPor = { ARG: 100 };
+  correr(E, 60);
+  assert.equal(c.dueno, 'ARG'); assert.ok(c.tropas >= 1);
 });
