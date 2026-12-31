@@ -68,7 +68,7 @@ button kbd, p kbd { font: inherit; color: var(--suave); border: 1px solid var(--
     <div id="fin" hidden><div><h1 id="finT"></h1><p id="finP"></p><button data-act="sigue" id="sigue" hidden>Seguir hasta tomarlo todo</button> <button data-act="otra">Jugar de nuevo</button></div></div>
   </div>
   <aside id="panel">
-    <h1 id="titulo" title="Recargar">iron<i>dome</i> <span class="tenue v">v0.7</span></h1>
+    <h1 id="titulo" title="Recargar">iron<i>dome</i> <span class="tenue v">v0.7.1</span></h1>
     <div id="cab"></div>
     <div id="tiempo">
       <button data-act="vel" data-v="0" title="Espacio">‖</button><button data-act="vel" data-v="1" title="1">1×</button><button data-act="vel" data-v="2" title="2">2×</button><button data-act="vel" data-v="4" title="3">4×</button><button data-act="mudo" id="mudo" title="Sonido">♪</button>
@@ -860,7 +860,7 @@ function ejercitos(E, B, mias, enemigas) {
   const mal = guarnecer(E, B, mias, 25, true);
   // reclutar donde haga falta: cerca de lo que se subleva o del enemigo
   const total = mias.reduce((s, c) => s + c.tropas, 0), foco = mal || enemigas[0];
-  if ((mal || B.enemigo) && total < 2 + Math.round(mias.length * (0.3 + 0.5 * B.agres)) && B.dinero >= costo(E, b, 'tropa') + (mal ? 0 : 110)) {
+  if (foco && total < 2 + Math.round(mias.length * (0.3 + 0.5 * B.agres)) && B.dinero >= costo(E, b, 'tropa') + (mal ? 0 : 110)) {
     const c = mias.filter((x) => !ocupada(x) && x.vida >= 40 && x.tropas < 4).sort((p, q) => km(p, foco) - km(q, foco))[0];
     if (c) reclutar(E, b, c);
   }
@@ -1588,6 +1588,7 @@ if (typeof module !== 'undefined') module.exports = IRONDOME;
 
   let antes = 0, acum = 0, tPanel = 0, cuadros = 0, tFps = 0, fps = 0;
   function cuadro(ahora) {
+    requestAnimationFrame(cuadro);      // al principio: un fallo en un cuadro no detiene el juego
     const real = Math.min(0.1, (ahora - antes) / 1000 || 0); antes = ahora;
     if (E && yo && !E.fin) {
       acum += real * vel;
@@ -1599,7 +1600,6 @@ if (typeof module !== 'undefined') module.exports = IRONDOME;
     tPanel += real; if (tPanel > 0.25) { tPanel = 0; panel(); }
     cuadros++; tFps += real;
     if (tFps >= 1) { fps = cuadros / tFps; cuadros = 0; tFps = 0; if (E) $('rend').textContent = `${fps.toFixed(0)} c/s · ${E.misiles.length} misiles · ${E.inst.length} instalaciones`; }
-    requestAnimationFrame(cuadro);
   }
 
   window.addEventListener('resize', ajustar);
